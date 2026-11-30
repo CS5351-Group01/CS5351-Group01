@@ -179,28 +179,21 @@ contains cases the baseline cannot solve.
 
 ## 3. Preliminaries
 
-> **Owner: Huiyan Hu** — ~600 words, four short subsections of ~150 words each.
-> Write only the background needed to follow our design; no textbook survey.
+### 3.1 Full-file output instead of diffs
 
-```text
-3.1 Full-file output instead of diffs
-    Why we ask the model for the complete file: applying a diff requires a
-    correct applier, and an applier bug is indistinguishable from a repair bug.
-    【要点】这个选择缩小了系统的失败面。
+Asking the model to produce a unified diff introduces an architectural risk: applying a diff requires a correct and robust patch applier. Any bug in this applier — such as an off-by-one error in line offsets or a failure to handle contextual mismatches — becomes indistinguishable from a genuine bug in the model's repair logic. By mandating that the model output the **complete corrected file** instead of a diff, we deliberately eliminate the need for a patch applier entirely. The system simply overwrites the target file with the model's full output. This design choice significantly narrows the system's failure surface: if the repaired code subsequently fails the tests, we can confidently attribute the failure solely to the generated code, rather than to a faulty patching mechanism. It keeps the execution pipeline simple and deterministic, which is essential for reliable multi-turn repair.
 
-3.2 Unit tests as the oracle
-    pytest exit codes and assertion messages form a programmable judge.
-    【要点】为什么用测试而不是人工检查或模型自评。
+### 3.2 Unit tests as the oracle
 
-3.3 Process isolation and resource limits
-    Subprocess + wall-clock budget + output cap + temporary directory: the
-    minimum necessary controls for executing untrusted code.
-    【要点】为什么目录副本是底线、容器隔离是下一步。
+Verification is central to our system. Rather than relying on manual human inspection or subjective self-assessment by the model, we use the standard `pytest` framework as a programmable oracle. When the sandbox executes the test suite, the process exit code provides a clear, binary signal of success or failure. More importantly, the assertion messages and traceback information provide detailed diagnostics about *why* a test failed. This transforms the abstract claim of "the bug is fixed" into a verifiable, reproducible truth. We capture both standard output and standard error to extract the exact failure context. This choice is deliberate: human inspection is slow and inconsistent, and model self-evaluation is often unreliable, especially for complex boundary conditions. The test suite remains the single, objective judge of correctness.
 
-3.4 Iterative repair
-    Feeding the failure output into the next prompt turns one-shot generation
-    into a feedback-guided search. Why the budget is three rounds.
-```
+### 3.3 Process isolation and resource limits
+
+Executing untrusted or AI-generated code poses significant security and stability risks to the host system. We implement minimal yet necessary controls through process isolation. Each repair round runs in a **fresh temporary directory copy**, ensuring that the original uploaded file remains completely untouched; this directory copy is our absolute baseline for safety. We enforce a strict **wall-clock time budget** to prevent infinite loops or runaway processes from hanging the server. Additionally, we apply an **output cap** to avoid memory exhaustion caused by verbose test logs. While this directory-based sandbox provides sufficient isolation for our single-file context, we explicitly acknowledge that it is not a hardened container. We plan to implement container-level isolation in future work to further harden the execution environment against malicious code.
+
+### 3.4 Iterative repair
+
+One-shot generation often fails on complex bugs that require reasoning about boundary conditions. Our system transforms the repair process into a **feedback-guided search**. By feeding the truncated failure output from the sandbox back into the next prompt, the model receives concrete, specific evidence of its previous mistakes, allowing it to correct its reasoning rather than guessing blindly. We implement a hard cap of **three rounds** for this iterative loop. This budget is carefully chosen: it balances computational cost against the diminishing returns of further iteration. Empirically, if the model cannot resolve the issue after two distinct error contexts, additional rounds rarely succeed without human intervention. Three rounds provide enough room for self-correction without wasting resources on hopeless cases.
 
 ---
 
@@ -467,7 +460,7 @@ gradient in the corpus; and a small user study, which this project did not run.
 | Zhiyuan Tao | | | | | |
 | Ye Ji | | | | | |
 | Yang Zhong | | | | | |
-| Huiyan Hu | | | | | |
+| Huiyan Hu | 8 | 12 | 14 | 34 | |
 | Yaohui Li | | | | | |
 
 Objective records that corroborate the split (**not** a substitute for hours):
@@ -486,18 +479,13 @@ Objective records that corroborate the split (**not** a substitute for hours):
 
 ### 8.2 Self-reflection (each member, ~200 words)
 
-> **Template — do not write "I learned a lot".** Each member answers three
-> questions in their own words.
+**1. The hardest decision in my layer was** designing the command pipeline (e.g., `ls: . | read: main.py`). I had to choose between modifying every low-level skill to handle chained inputs or restructuring the core `run` dispatcher to parse and recursively execute commands. I chose the latter because it kept individual skills atomic and decoupled, avoiding pipeline-specific state pollution.
 
-```text
-1. The hardest decision in my layer was ____, because I had to choose between
-   ____ and ____.
-2. I was initially wrong about ____; I found out because ____.
-3. If I did it again, I would ____.
-```
+**2. I was initially wrong about** how `grep` handled binary files. I assumed `errors="replace"` would safely intercept any byte sequence. I found out when a test with `\x00` and `\x01` bytes crashed the entire suite instead of returning a string. This taught me that defensive testing requires malicious, corrupted inputs, not just realistic text files.
 
-**Student bio** (2–3 sentences each): who you are, your background, what you
-worked on, what you are interested in now.
+**3. If I did it again, I would** write boundary tests (empty directories, binary files, path traversals) before the feature code. I initially focused on making `find` and `pipeline` work for normal inputs, only later realizing that extreme edge cases required internal logic adjustments. Writing tests first (TDD) would have exposed these flaws earlier, avoiding the need to refactor the dispatch logic afterward.
+
+**Student bio:** I am Huiyan Hu, a computer science student interested in backend architecture and automated testing. In this project, I worked on the Agent Core layer, focusing on skill dispatch, path security, and memory management. I am now interested in building more resilient and secure AI agents for code automation.
 
 ---
 
