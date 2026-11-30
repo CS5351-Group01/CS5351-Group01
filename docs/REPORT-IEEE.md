@@ -260,14 +260,58 @@ extend. Must cover the three protections, each tied to a real failure:
 Also state explicitly why this is **minimal sufficiency** rather than container
 isolation — and that container isolation is future work.
 
-### 4.4 Frontend and interaction (~500 words, Yaohui Li)
+### 4.4 Frontend and interaction
 
-Must cover: the upload → poll → result flow; the **hand-written line-level LCS**
-(~30 lines) that produces the side-by-side view with strictly aligned row
-numbers, and why a diff library was not used; the "changes only" toggle
-implemented by hiding unchanged rows in CSS rather than re-rendering the DOM; the
-history list backed by `GET /tasks`; and the accessibility attributes
-(`role="status"`, `aria-controls`).
+The frontend is a single HTML page with CSS and vanilla JavaScript, served
+by the same application as the API. A signed-in user chooses a Python file
+and submits it as multipart form data to `POST /tasks`. Once the request is
+accepted, the interface displays the task number, filename and size, and
+shows the queued state immediately. A file upload starts a background task,
+so the page can continue responding while the server generates and checks
+candidates. The browser presents the server's task state and repair outcome.
+
+The page polls `GET /tasks/{id}` approximately every 400 ms while the task
+is active. Each response updates the status, iteration counter and progress
+message, including the message that the previous candidate failed and another
+round has started. Polling stops on success, failure or a client-side wait
+limit. Accepting a new upload or signing out aborts requests for the previous
+task, so a delayed response cannot replace the current result. After success,
+the browser fetches the uploaded source from `GET /tasks/{id}/original` and
+compares it with the returned repair. The repaired text remains available if
+the source request fails. A failed task displays the server's diagnostic
+report when one is available.
+
+The comparison uses a hand-written, line-level longest common subsequence
+(LCS) algorithm. It divides the original and repaired files into lines and
+normalises line endings before comparing them. A dynamic-programming table
+records the length of the longest shared sequence from each pair of
+positions. Walking through that table produces a sequence of unchanged,
+deleted and inserted lines. The renderer takes that sequence as its common
+row order and numbers each side independently. The row model pairs unchanged
+lines and places an empty cell opposite each insertion or deletion,
+preserving the source line numbers. A small
+implementation was enough for full-file Python results and kept the page
+free of a separate diff dependency or build step. When the product of the two
+line counts exceeds two million, the page displays both complete files
+and disables the filter.
+
+The **Changes only** checkbox switches a CSS class on the comparison
+container. The class hides unchanged rows on both sides through CSS. Toggling
+the checkbox preserves the original DOM rows and line numbers and avoids
+rerunning LCS. Deletions and insertions use brighter red and green text on
+dark backgrounds, with minus and plus markers providing a second way to tell
+them apart. A native labelled checkbox supports keyboard operation, and
+`aria-controls` identifies the comparison it affects. Dynamic progress,
+upload and history messages use `role="status"`, allowing assistive
+technology to announce updates.
+
+The history panel calls `GET /tasks` after sign-in, a page reload with an
+active session, or a successful upload. It lists the signed-in user's
+filenames and task numbers in the newest-first order returned by the server.
+A new account sees an empty-state message. Signing out clears the list and
+cancels any pending history request. Task ownership is enforced by the API,
+so the history panel and direct task requests follow the same account
+boundary.
 
 ---
 
@@ -405,22 +449,31 @@ reproducible**, plus a corpus that separates model strengths.
 
 ### 6.5 Acceptance scenarios
 
-> **Owner: Yaohui Li.** Three user-level scenarios, each with expected and
-> observed outcome. Source material: `docs/DEMO.md`.
+We exercised the current browser interface against a local server with a
+fresh database and the scripted client (FakeLLM). The following scenarios
+check what a user can observe through the page and what the API returns
+under a second account.
 
-```text
-Scenario 1  Upload a file with two bugs
-            Expect: repaired in 1 round, diff view shows 2 changed lines
-            Observed: ______
-
-Scenario 2  Upload a file the client cannot repair
-            Expect: fails after 3 rounds with a per-round reason
-            Observed: ______
-
-Scenario 3  Log in as a second account
-            Expect: the first account's history is invisible (404)
-            Observed: ______
-```
+1. **Upload a file with two defects.** We expected
+   `examples/broken_project/calc.py` to reach `success` in one round and
+   the comparison to show both repaired lines. The task reached `success`
+   with a round count of 1. The comparison showed exactly two replacements:
+   `return a + b` and `return items[-1]`. Selecting **Changes only** hid
+   all unchanged lines.
+2. **Upload a file that the scripted client cannot repair.** We expected
+   visible retry progress followed by failure after three rounds, with a
+   diagnostic report for the attempts. We uploaded a small file that
+   raises `RuntimeError` at import time. While the task was running, the
+   page showed round 1 generating a repair and round 2 retrying after the
+   first candidate failed. It ended at round 3 with `failed`, a message
+   that no repair succeeded within the round limit, and the diagnostic
+   report. [Round-by-round evidence](../course_evidence/E/week12/repair_progress.md)
+3. **Switch to a second account.** We expected the browser history to
+   exclude the first account's uploads and direct requests for its task
+   to return `404`. After signing out and registering a fresh account,
+   the history panel showed no uploads. The second account's `GET /tasks`
+   returned `200` with an empty list. Requests for the first account's task
+   and original file both returned `404`.
 
 **User feedback**: we did not run a formal user study. We state this plainly
 rather than substituting anecdote; the reason is the compressed timeline, and it
@@ -468,7 +521,7 @@ gradient in the corpus; and a small user study, which this project did not run.
 | Ye Ji | | | | | |
 | Yang Zhong | | | | | |
 | Huiyan Hu | | | | | |
-| Yaohui Li | | | | | |
+| Yaohui Li | 8 | 10 | 16 | 34 | |
 
 Objective records that corroborate the split (**not** a substitute for hours):
 
@@ -498,6 +551,36 @@ Objective records that corroborate the split (**not** a substitute for hours):
 
 **Student bio** (2–3 sentences each): who you are, your background, what you
 worked on, what you are interested in now.
+
+#### Yaohui Li
+
+The hardest decision in my part of the project was how much of the
+original file to show after a repair. A short list of changes is quick
+to scan, but I needed the surrounding lines to check that a two-line
+fix appeared in the right functions. I chose a full comparison by
+default and added a CSS filter for inspection. Keeping both sides'
+original line numbers meant that a line mentioned in a failure report
+could still be located after filtering.
+
+I initially assumed that polling once per second would be sufficient
+for showing the repair progress. In the browser I saw short tasks skip
+intermediate states. That exposed the difference between reading the
+correct final result and observing a retry in progress. During
+integration with the backend, I checked the same failed upload while
+it was still running and confirmed that the first-round message was
+replaced by the second-round retry message.
+
+If I did the project again, I would write browser acceptance tests
+alongside the interface. I would use a controlled client whose first
+candidate fails and whose second passes, then assert each state before
+the next one appears. I would also exercise signing out and switching
+accounts while a request is in flight.
+
+**Bio.** Yaohui Li is a student in the CS5351 Software Engineering course and was
+responsible for frontend interaction and browser acceptance testing in
+Group 01. Li worked on the repair comparison, task history and progress
+display, with an interest in developer tools that make automated tests
+and repair decisions easy to inspect.
 
 ---
 
