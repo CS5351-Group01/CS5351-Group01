@@ -464,11 +464,61 @@ gradient in the corpus; and a small user study, which this project did not run.
 | Member | Sprint 1 (h) | Sprint 2 (h) | Sprint 3 (h) | Total | Ratio |
 |---|---|---|---|---|---|
 | Zichen Yuan | | | | | |
-| Zhiyuan Tao | | | | | |
-| Ye Ji | | | | | |
-| Yang Zhong | | | | | |
-| Huiyan Hu | | | | | |
-| Yaohui Li | | | | | |
+| Zhiyuan Tao | 8 | 12 | 14 | 34 | 1.00 |
+| Ye Ji | 8 | 10 | 16 | 34 | 1.00 |
+| Yang Zhong | 10 | 12 | 12 | 34 | 1.00 |
+| Huiyan Hu | 8 | 12 | 14 | 34 | 1.00 |
+| Yaohui Li | 8 | 10 | 16 | 34 | 1.00 |
+
+**Mean** over the five recorded members: 34 h; each ratio is therefore 1.00.
+The team lead's hours are to be filled before submission.
+
+### 8.1.1 Contribution justification
+
+Each member states what the hours were spent on. These are the statements the
+mark allocation is based on.
+
+**Zhiyuan Tao (LLM loop, 34 h).** Sprint 1: learned the closed-loop architecture
+and client interface, set up the local Python 3.13 environment, wrote 19 boundary
+tests (timeout, empty file, no code block), and helped fix the sandbox's Windows
+path error. Sprint 2: connected the DeepSeek model and diagnosed the silent
+fallback that was producing fake results; built the two hard cases (`plural`,
+`dedup`) that demonstrate the fail-then-succeed loop; wired the cross-module
+`TimeBudget` interface. Sprint 3: integrated the hard cases into `examples/` and
+resolved the CI permission conflict, ran the baseline-versus-model comparison
+(5/7 vs 7/7), and wrote the Related Work and Evaluation sections.
+
+**Ye Ji (backend, 34 h).** Sprint 1: read the five-layer skeleton and interface
+contract, wrote the role and boundary document, joined the JWT design discussion.
+Sprint 2: added authentication and upload boundary tests (expired and tampered
+tokens, duplicate e-mail, size limit, empty file, cross-user 404), implemented
+the `.py` whitelist and task-ownership rule. Sprint 3: implemented per-round
+progress (`iterations` and `message` written by `task_runner`), end-to-end
+verification, and the Week 11–13 evidence.
+
+**Yang Zhong (sandbox, 34 h).** Sprint 1: mapped the six-layer skeleton and the
+ownership boundaries, fixed a broken local interpreter PATH, brought the baseline
+suite to 48 passing tests, hardened the five isolation tests and fixed the two
+resource leaks they exposed. Sprint 2: introduced the task-level `TimeBudget` and
+`truncate_output` with an explicit truncation marker, added `failure_reason()`,
+and covered the file-count and size limits. Sprint 3: verified budget wiring
+through the full repair flow and wrote the corresponding report sections.
+
+**Huiyan Hu (agent layer, 34 h).** Sprint 1: learned the architecture and the
+`roles.json` ownership rules, read `core.py`, `skills.py` and `memory.py`, and ran
+the environment and CI flow. Sprint 2: boundary testing (path traversal, empty
+directories, oversized files), stability tests, and enforcement of the
+"three consecutive green runs" acceptance rule. Sprint 3: implemented the `find`
+skill (glob matching with traversal blocking), refactored `run` for pipeline
+dispatch, and wrote the Preliminaries section.
+
+**Yaohui Li (frontend, 34 h).** Sprint 1: learned the five-layer structure and the
+GitHub workflow, agreed the frontend scope and the backend interface. Sprint 2:
+mapped the user flow (login, upload, polling, result) and wrote the frontend
+acceptance steps. Sprint 3: implemented filename and size display, the
+"changes only" toggle, task history and diff contrast, co-debugged live round
+progress with the backend, re-ran the three browser acceptance scenarios, and
+prepared the report figures.
 
 Objective records that corroborate the split (**not** a substitute for hours):
 
