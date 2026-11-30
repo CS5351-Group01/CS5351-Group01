@@ -1,463 +1,553 @@
-# 最终报告 · 按课程要求重排
+# Web-based Multi-turn Code Repair Agent
 
-> 本文件是**交作业用的主文档**，取代 `REPORT.md`（旧版内容已抽取到这里，可留作素材）。
+> **Final report — CS5351 Software Engineering, Group 01**
+> This file is the master document. `REPORT.md` is kept as source material only.
+> Requirements source: `week1-cs5351-project.pdf` — ~10,000 words, IEEE Transactions on
+> Software Engineering format, submitted as PDF by 2026-12-01 23:59.
 >
-> 要求来源：`week1-cs5351-project.pdf`
-> — 约 10000 词，IEEE Transactions on Software Engineering 格式
-> — 首页含组号、队名、项目名、全员姓名与学号、GitHub 链接
-> — 必含 burndown chart、每人贡献、self-reflection、references
-> — 12-01 23:59 前由一名代表提交 PDF
+> **写作提示统一用中文写在 `>` 引用块里，提交前整块删掉。**
 
 ---
 
-## 0. 首页信息（提交前必须核对）
+## Title page (must be checked before submission)
 
 ```text
 Group number : 01
 Team name    : CS5351 Group01
 Project title: Web-based Multi-turn Code Repair Agent
-               网页版多轮对话代码修复代理
 
 Members (name + student ID):
-  姬烨      <学号>
-  胡慧妍    <学号>
-  钟洋      <学号>
-  陶志远    <学号>
-  李垚晖    <学号>
-  <组长姓名> <学号>
+  Zichen Yuan   72610626
+  Zhiyuan Tao   72611008
+  Ye Ji         72610522
+  Yang Zhong    72612183
+  Huiyan Hu     72612134
+  Yaohui Li     72610245
 
-GitHub: https://github.com/CS5351-Group01/CS5351-Group01
+GitHub repository: https://github.com/CS5351-Group01/CS5351-Group01
+Repository visibility: public — the teaching team can access the source code and
+the weekly development history without an account.
 ```
 
-> **⚠️ 学号必须填**（老师明确写了 student ID，不是 EID）。
-> **⚠️ 仓库是 public**，教学团队可以直接访问，符合"确认能访问源码和周开发历史"。
+> 【待确认】英文姓名拼写（如护照/学籍上的写法不同请改）。
 
 ---
 
-## 1. Abstract（150 词）
+## Abstract
 
-> **负责人：组长**　**状态：初稿已完成，可微调**
-
-**English draft (≈150 words):**
+> **Owner: Zichen Yuan** — the draft below is final-quality; adjust only if the
+> numbers change.
 
 Large language models can propose fixes for buggy code, but a proposal is not a
-verified repair: the user still has to paste it back and discover for themselves
+verified repair: the user must still paste it back and discover for themselves
 whether the tests pass. We present a web-based multi-turn code repair agent that
 closes this gap. A user uploads a `.py` file in the browser; the system asks a
-model for the complete corrected file, applies it **inside an isolated sandbox
-copy**, runs the project's real `pytest` suite, and feeds the truncated failure
-output back to the model for further rounds, up to three. The original upload is
-never modified. The system is built in five layers (frontend, API, LLM
-orchestration, sandbox, agent tools) with 123 automated tests and a CI guard that
-enforces per-directory ownership. On seven seeded bugs, a scripted baseline
-repairs 5/7; deepseek-chat repairs 7/7, and the two hard cases fail on the first
-round and succeed on the second — evidence that the feedback loop, not one-shot
-generation, does the work.
+model for the complete corrected file, applies it inside an isolated sandbox
+copy, runs the project's real `pytest` suite, and feeds the truncated failure
+output back to the model for up to three rounds. The uploaded original is never
+modified. The system is organised in five layers (frontend, API, LLM
+orchestration, sandbox, agent tools), covered by 123 automated tests and a CI
+guard that enforces per-directory code ownership. On seven seeded defects a
+scripted baseline repairs 5 of 7; `deepseek-chat` repairs 7 of 7, and both hard
+cases fail on the first round and succeed on the second. The gain comes from the
+feedback loop, not from one-shot generation.
 
-**中文对照（如需中文版报告）：**
-
-大模型能为有 bug 的代码提出修改，但"提议"不等于"已验证的修复"——用户仍要自己贴回去、
-自己发现测试过不过。我们实现了一个网页版多轮代码修复代理来闭合这个缺口：用户在浏览器
-上传 `.py`，系统要求模型返回完整修正文件，在**隔离的沙箱副本**里落盘，运行项目真实的
-`pytest`，把截断后的失败输出回灌给模型再修，最多三轮；用户上传的原文件全程不被修改。
-系统分五层（前端、接口、调度、沙箱、工具），有 123 个自动化测试和一套强制目录所有权的
-CI 校验。在 7 个种子缺陷上，脚本化基线修好 5/7，deepseek-chat 修好 7/7，其中两个难例
-第一轮失败、第二轮成功——这证明起作用的是反馈闭环，而不是一次生成。
+*(150 words)*
 
 ---
 
-## 2. Introduction（1–1.5 页 ≈ 800 词）
+## 1. Introduction
 
-> **负责人：组长**　**状态：骨架 + 关键段落已写，需扩写**
+> **Owner: Zichen Yuan** — 1.1–1.3 and 1.5 are drafted below (~650 words).
+> 1.4 needs ~150 words from the same owner.
 
-必需内容（老师原话）：background、problem、existing approaches 做了什么、
-为什么它们仍不够、our idea、our solution、evaluation。
+### 1.1 Background and problem
 
-### 2.1 背景与问题（已写）
+Model-based coding assistants — IDE completion, chat-style code editing — stop at
+the same point: they **propose**. Whether the proposal is correct is discovered
+later, by the user, after pasting the code back and running the tests. Two things
+therefore never happen inside the tool.
 
-【直接使用，约 200 词】
+First, **there is no verification**. The model says the bug is fixed and nothing
+in the system confirms it. The claim and the evidence are the same artefact.
 
-市面上基于大模型的编程助手（IDE 补全、对话式改码）都停在一个环节：**给出建议**。
-建议是否正确，要到用户把代码贴回项目、跑一遍测试才知道。这意味着两件事没有发生：
+Second, **there is no feedback**. The concrete failure — which assertion broke,
+on which line, with which exception — never returns to the model. The next
+attempt, if any, is a fresh guess rather than a correction.
 
-- **没有验证**：模型说"修好了"，系统没有任何机制确认这件事；
-- **没有回流**：测试失败的具体报错（哪个断言、哪一行、什么异常）从未回到模型那里，
-  模型下一轮仍然在盲猜。
+For a one-line typo the cost of manual verification is tolerable. As soon as a
+change involves several rounds or several boundary conditions, the user carries
+the entire verification burden while the tool's contribution stays at the level
+of language.
 
-对于一个小 bug，人工验证的成本也许可以接受；但当修改涉及多轮、多个边界条件时，
-用户实际上承担了全部的验证工作，而工具的"智能"停留在语言层面。
+### 1.2 What existing approaches do, and why they are not enough
 
-### 2.2 现有做法及其不足（已写）
+Existing work falls into three groups.
 
-【约 200 词，与 Related Work 呼应但更简】
+**IDE and chat assistants** generate suggestions and leave execution and
+verification to the user. The barrier to entry is low; the cost is that failure
+information never re-enters the loop.
 
-可以粗略分成三类：
+**Research-grade automated repair prototypes** wrap a model in an agent that can
+run commands and tests inside a real repository. Their repair capability is much
+stronger than a single completion. They are, however, built for command-line and
+research settings, and they assume the user owns a complete repository with a
+runnable test suite — not the common case of "I have one file and a failing
+test".
 
-1. **IDE / 对话式助手**：生成建议，由用户执行与验证。优点是门槛低，缺点是把验证完全
-   推给用户，失败信息不回流。
-2. **研究型自动修复原型**（如 SWE-agent 一类）：把模型包装成能在真实仓库里执行命令、
-   跑测试的 agent，修复能力更强。但它们通常面向命令行与研究环境，假设用户拥有完整
-   仓库和测试套件，不面向"我手上只有一个文件"的场景。
-3. **修复基准与数据集**：在固定数据集上测修复率。它们衡量的是模型，不是可用工具。
+**Repair benchmarks and datasets** measure a model on a fixed corpus. They
+evaluate models, not usable tools.
 
-**共同缺口**：没有把"生成—验证—失败回灌"做成一个面向普通开发者的、每一步都可观察的
-工具，也没有把"修好了"变成可测量、可对照的实验。
+The shared gap is this: nobody has turned *generate → verify → feed the failure
+back* into a tool a normal developer can drive, with every round observable, and
+nobody has made "it is fixed" a measurable, comparable experiment.
 
-### 2.3 我们的想法（已写）
+### 1.3 Our idea
 
-【约 150 词】
+**Move verification inside the system.** The model's output is no longer a
+suggestion for a human to check; it is a candidate patch that must pass the
+tests. If the tests fail, the failure output becomes the input to the next round.
+What the user sees is not "I suggest you change this line" but "I changed it and
+the tests pass" — or "three rounds in, it still fails, and here is why each round
+failed".
 
-把验证环节**收进系统内部**。模型的输出不是一段给人看的建议，而是一个必须通过测试的
-**候选补丁**；测试不通过，失败输出自动成为下一轮的输入。用户看到的不是"我建议你改成
-这样"，而是"我改成了这样，测试通过"或"三轮之后仍未通过，这是每一轮的失败原因"。
+### 1.4 Our solution
 
-### 2.4 我们的方案（待扩写）
+> 【待写 ~150 词】点一下五层、沙箱与回灌，细节留给第 4 节。
+> 可用句式：The agent is built as five independently testable layers... Each round
+> copies the project into a temporary directory, applies the model's full-file
+> output, runs pytest under a wall-clock budget, and retains only the tail of the
+> output...
 
-【约 150 词】【负责人补：一句话讲五层 + 沙箱 + 回灌，细节留给第 5 节】
+### 1.5 Evaluation
 
-### 2.5 评估（已写）
+We evaluated on seven seeded defects — five common mistakes and two hard cases
+that require reasoning about boundary conditions and data structures. A scripted
+baseline that can only replay a fixed fix table repairs 5 of 7; `deepseek-chat`
+repairs 7 of 7.
 
-【约 100 词】
-
-我们在 7 个种子缺陷（5 个常见错误 + 2 个需要理解边界与数据结构的难例）上做了对照实验：
-脚本化基线修好 5/7，`deepseek-chat` 修好 7/7。**关键结论不在 7/7，而在难例上**：
-两个难例基线三轮全败，真模型第一轮失败、第二轮成功。这说明闭环本身在承担修复工作，
-而不是模型一次就猜对。
+The headline number is not the interesting one. On the two hard cases the
+baseline fails all three rounds, while the real model fails round one and
+succeeds on round two. That difference is the evidence that the loop, rather than
+one-shot generation, is doing the work — and it is why the corpus deliberately
+contains cases the baseline cannot solve.
 
 ---
 
-## 3. Related Work（1 页 ≈ 800 词）
+## 2. Related Work
 
-> **负责人：陶志远**　**状态：TODO，需读原文**
+> **Owner: Zhiyuan Tao** — ~800 words, one page.
+> **The course requires "review closely related works". This section cannot be
+> empty and citations must not be invented. Read the abstracts yourself.**
+>
+> 【写作提示】不要写"某某工具一定如何"，只写你读到的、能引用的内容。
+> 引用统一 IEEE 数字制，最后统一编号。
 
-**⚠️ 老师明确要求 "review closely related works"。这一节不能空，也不能编引用。**
+### Structure to follow
 
-### 建议比较的四个维度
+1. **Search-based and template-based program repair** — the pre-LLM lineage.
+   Establishes the vocabulary (patch generation, patch validation, test oracle)
+   that later work reuses.
+2. **LLM-based repository-level repair agents** — SWE-agent, AutoCodeRover,
+   Agentless, RepairAgent. For each: input form, how the patch is validated,
+   whether there is iteration, delivery form.
+3. **Evaluation practices** — benchmark datasets and pass-rate metrics; what they
+   measure and what they leave out (usability, observability, single-file use).
+4. **Positioning** — the closing paragraph.
 
-| 维度 | 要回答的问题 |
-|---|---|
-| 输入形态 | 整仓库？单文件？补丁？ |
-| 验证方式 | 有没有跑测试？在哪跑？ |
-| 失败处理 | 有没有多轮？失败信息怎么用？ |
-| 交付形态 | 命令行 / IDE 插件 / Web 服务 |
-
-### 建议覆盖的工作（**自己去读摘要，不要抄我的描述**）
+### Candidate works to read (read the papers; do not paraphrase this list)
 
 ```text
-□ SWE-agent (2024)        —— 把 LLM 包装成可在仓库中操作的 agent
-□ AutoCodeRover (2024)    —— 代码检索 + 测试驱动的修复流程
-□ Agentless (2024)        —— 反"重型 agent"路线，分阶段流水线
-□ RepairAgent (2024)      —— 工具调用式的自动程序修复
-□ 传统 APR 综述           —— 基于搜索/模板的自动修复，作为对照
+□ SWE-agent (2024)      — LLM wrapped as an agent operating in a repository
+□ AutoCodeRover (2024)  — code search + test-driven repair workflow
+□ Agentless (2024)      — deliberately minimal, staged pipeline alternative
+□ RepairAgent (2024)    — tool-calling automatic program repair
+□ An APR survey         — for the search/template-based lineage
 ```
 
-### 本节要写出的结论句式
+### Claim this section must land
 
-> "上述工作已经证明 LLM 能在真实仓库上完成修复，但它们（a）假设用户拥有完整仓库与
-> 可运行测试，（b）面向命令行或研究评估，不提供可观察的逐轮界面。我们把其中被验证
-> 有效的两个要素——**沙箱内执行验证**与**失败信息回灌**——抽取出来，做成面向单文件
-> 上传的 Web 工具，并把"修好了"设计成一个可对照的实验。"
-
-**引用格式最后统一（IEEE 数字引用 [1][2]）。**
+> The works above already show that a model can repair code inside a real
+> repository. They assume, however, (a) that the user owns a complete repository
+> with a runnable test suite, and (b) a command-line or research-evaluation
+> setting rather than an observable per-round interface. We take the two elements
+> those works validate — **execution inside a sandbox** and **feeding failures
+> back** — and build them into a web tool for single-file uploads, with a corpus
+> designed to separate model strengths.
 
 ---
 
-## 4. Preliminaries（1–2 页 ≈ 600 词）
+## 3. Preliminaries
 
-> **负责人：胡慧妍**　**状态：TODO**
-
-写"读懂我们方案所需的技术背景"，不写教科书式铺陈。建议四个小节，各 150 词：
+> **Owner: Huiyan Hu** — ~600 words, four short subsections of ~150 words each.
+> Write only the background needed to follow our design; no textbook survey.
 
 ```text
-4.1 大模型的代码生成与「整文件返回」
-    为什么不要求模型输出 diff：diff 应用器写错的概率高于整文件替换，
-    而修复任务本身就是「给一份错代码、还一份对代码」。
-    【要点：说明为什么这个设计降低了系统的失败面】
+3.1 Full-file output instead of diffs
+    Why we ask the model for the complete file: applying a diff requires a
+    correct applier, and an applier bug is indistinguishable from a repair bug.
+    【要点】这个选择缩小了系统的失败面。
 
-4.2 单元测试作为修复的判定标准
-    pytest 的退出码 + 断言失败信息，天然是一个「可编程的裁判」。
-    【要点：为什么用测试而不是人工检查或模型自评】
+3.2 Unit tests as the oracle
+    pytest exit codes and assertion messages form a programmable judge.
+    【要点】为什么用测试而不是人工检查或模型自评。
 
-4.3 进程隔离与资源限制
-    子进程 + 超时 + 输出上限 + 临时目录，是"执行不可信代码"的最小必要手段。
-    【要点：为什么副本隔离是底线，容器隔离是下一步】
+3.3 Process isolation and resource limits
+    Subprocess + wall-clock budget + output cap + temporary directory: the
+    minimum necessary controls for executing untrusted code.
+    【要点】为什么目录副本是底线、容器隔离是下一步。
 
-4.4 闭环迭代（iterative repair）的直觉
-    把失败输出作为下一轮 prompt 的一部分，本质是让模型在一个"带反馈的搜索"里工作。
-    【要点：为什么 3 轮，为什么再往上收益递减】
+3.4 Iterative repair
+    Feeding the failure output into the next prompt turns one-shot generation
+    into a feedback-guided search. Why the budget is three rounds.
 ```
 
 ---
 
-## 5. Solution（2–3 页 ≈ 2000 词）
+## 4. Solution
 
-> **负责人：姬烨（后端与接口 600）、钟洋（沙箱与资源 600）、李垚晖（前端 500）、组长（总述 300）**
+> **Owners: Ye Ji (4.2), Yang Zhong (4.3), Yaohui Li (4.4), Zichen Yuan (4.1)**
+> Total ~2000 words. Keep the architecture figure (`docs/assets/loop.png`).
 
-### 5.1 总述与架构（300 词，组长）
+### 4.1 Overview (~300 words, Zichen Yuan)
 
-【已有素材：旧 REPORT.md 第 2 节，五层表 + 两条关键设计决定】
-【要补：一张架构图（用 loop.png 或另画）】
+Five layers, each with exactly one reason to change:
 
-### 5.2 后端与接口（600 词，姬烨）
+| Layer | Responsibility | Deliberately does not |
+|---|---|---|
+| `frontend` | upload, poll, render the diff | make business decisions |
+| `app` | auth, storage, task dispatch | touch the model or the sandbox |
+| `llm` | build prompts, parse, decide retries | read or write files |
+| `sandbox` | copy, execute, enforce limits | know what "repair" means |
+| `agent` | atomic operations on a workspace | know what "a round" is |
 
-必写：
-- 7 个端点（register / login / me / tasks POST / tasks GET / tasks/{id} / tasks/{id}/original）
-- JWT 用标准库实现（HS256 + pbkdf2），不引第三方
-- 任务状态机：pending → running → success/failed，轮次中途写库
-- 上传白名单（只收 `.py`，在读文件之前判断）
-- 原文件接口的约束（只返回内容、不返回服务器路径、别人的任务 404）
+Two design decisions carry most of the architecture. First, the model returns a
+**complete file**, not a diff, so the system never needs a patch applier. Second,
+every round runs in a **fresh temporary copy**, so a malformed model output can
+never damage the uploaded original.
 
-### 5.3 沙箱与资源控制（600 词，钟洋）
+### 4.2 Backend and API (~600 words, Ye Ji)
 
-必写（旧 REPORT.md 第 4.3 节已有完整素材，改写即可）：
-- 三道保护：副本隔离 / 总时间预算 / 输出截断
-- 每道对应一次真实故障（这是加分点）
-- 补测试时发现的两处泄漏：`__enter__` 抛异常导致临时目录残留、
-  cwd 不存在时异常穿透到调用方
-- 为什么是"最小必要手段"而不是容器
+Must cover: the seven endpoints (`register`, `login`, `me`, `POST /tasks`,
+`GET /tasks`, `GET /tasks/{id}`, `GET /tasks/{id}/original`); JWT implemented on
+the standard library (HS256 + pbkdf2) without third-party dependencies; the task
+state machine (`pending → running → success | failed`) with the round number
+persisted mid-flight so the UI can show progress; the upload whitelist
+(`ALLOWED_SUFFIXES = {".py"}`, checked **before** reading the file); and the
+constraints on the original-file endpoint (content only, never a server path,
+404 for someone else's task).
 
-### 5.4 前端与交互（500 词，李垚晖）
+### 4.3 Sandbox and resource control (~600 words, Yang Zhong)
 
-必写：
-- 上传 → 轮询 → 结果三段式
-- **前后对比用自己实现的行级 LCS**（约 30 行），左右行号严格对齐
-- 「只看改动」用 CSS 隐藏未变行，不重渲染 DOM
-- 历史列表用 `GET /tasks`
-- 无障碍：`role="status"`、`aria-controls`
+Source material: `REPORT.md` §4.3, already written in Chinese — translate and
+extend. Must cover the three protections, each tied to a real failure:
+
+1. **Copy isolation** — the project is copied to a temporary directory and
+   removed on exit. Two leaks were found while testing this: a failure during
+   `__enter__` left the directory behind because `__exit__` is never called
+   (found by intercepting `mkdtemp`), and a missing working directory raised
+   `NotADirectoryError` straight through the caller because only
+   `TimeoutExpired` was caught.
+2. **Time budget** — a per-call timeout alone does not bound a task: three rounds
+   stuck for 60 s each is 180 s. A `TimeBudget` gives the whole task 120 s and
+   each call takes `min(per-call timeout, remaining budget)`; once exhausted, no
+   further subprocess is started.
+3. **Output cap** — a test that prints a hundred thousand lines inflates both
+   memory and the prompt. The first implementation silently sliced the tail; the
+   current one keeps the tail (where the summary lives), inserts an explicit
+   truncation marker, and exposes `RunResult.truncated`.
+
+Also state explicitly why this is **minimal sufficiency** rather than container
+isolation — and that container isolation is future work.
+
+### 4.4 Frontend and interaction (~500 words, Yaohui Li)
+
+Must cover: the upload → poll → result flow; the **hand-written line-level LCS**
+(~30 lines) that produces the side-by-side view with strictly aligned row
+numbers, and why a diff library was not used; the "changes only" toggle
+implemented by hiding unchanged rows in CSS rather than re-rendering the DOM; the
+history list backed by `GET /tasks`; and the accessibility attributes
+(`role="status"`, `aria-controls`).
 
 ---
 
-## 6. Software Process（每 sprint 2 页，共约 1500 词）
+## 5. Software Process
 
-> **负责人：组长**　**状态：本节已写，含 burndown 说明**
+> **Owner: Zichen Yuan — written below.** The burndown chart is required here.
 
-### 6.1 方法与节奏
+### 5.1 Method and cadence
 
-团队 6 人，采用 Scrum 式节奏，但受实际课业时间限制做了压缩：课程规定的三个 sprint
-（W2–5 / W6–9 / W10–13）在本项目里对应三个**工作阶段**，而非三个等长的自然月。
+The team has six members. We followed a Scrum-like cadence, compressed by the
+actual availability of the team: the three sprints prescribed by the course
+(weeks 2–5, 6–9, 10–13) map onto three **phases of work** rather than three
+equal calendar months.
 
-| Sprint | 课程周次 | 本项目的实际内容 | 主要产出 |
+| Sprint | Course weeks | What we actually did | Main output |
 |---|---|---|---|
-| Sprint 1 | W2–5 | 建仓库、定所有权规则、搭骨架 | 五层骨架 + CI 所有权校验 + 32 个 PR 流程跑通 |
-| Sprint 2 | W6–9 | 各层补测试、接入真模型、修泄漏 | 123 个测试中的主体 + 4 个真实缺陷修复 |
-| Sprint 3 | W10–13 | 难例、资源限制、界面收尾、集成 | 难例对照实验 + 前后对比视图 + 集成验证报告 |
+| Sprint 1 | W2–5 | repository, ownership rules, skeleton | five-layer skeleton, CI ownership check, PR flow proven on 32 PRs |
+| Sprint 2 | W6–9 | tests per layer, real model, leak fixes | the bulk of the 123 tests, four real defects fixed |
+| Sprint 3 | W10–13 | hard cases, resource limits, UI, integration | hard-case comparison, side-by-side view, integration report |
 
-**每周站会**：以仓库内的 `course_evidence/team/weekNN/` 记录代替（见附录 A 索引），
-内容包括本周目标、完成项、阻塞项。
+Weekly standing meetings are recorded in `course_evidence/` (index in
+Appendix A): goal for the week, what was completed, what was blocked.
 
-### 6.2 Burndown
+### 5.2 Burndown
 
-![burndown](assets/burndown.png)
+![Burndown chart](assets/burndown.png)
 
-**口径说明（这段必须保留，防止被问穿）**：课程要求 burndown chart，但本项目没有在
-起始时估算故事点，因此我们**以"已合并的 PR 数"作为工作量代理**：总量 30 个 PR，
-逐日记录剩余未合并数。计划线按 11-19 到 11-26 直线折算。
+**Measurement caveat (keep this paragraph — it is the honest part).** The course
+requires a burndown chart, but we did not estimate story points at the start.
+We therefore use **the number of merged pull requests as a work proxy**: 30 PRs
+in total, with the remaining count recorded per day. The planned line is a
+straight interpolation from 11-19 to 11-26.
 
-**从图上看得出两件事，我们如实说明**：
+Two things are visible in the chart, and we state both.
 
-1. 前两天几乎没合并（11-20 之后停滞到 11-23），因为前期在搭 CI 与所有权规则，
-   产生的是"机制"而不是可合并的功能 PR；
-2. 11-24 单日合并 10 个，是 Sprint 3 集成期的集中收口。
+1. Almost nothing was merged for the first days after 11-20; the team was
+   building the ownership CI, which produces *mechanism* rather than mergeable
+   feature PRs.
+2. On 11-24, ten PRs were merged in a single day — the Sprint 3 integration
+   crunch.
 
-**这个过程问题我们承认**：把合并压到后期，导致集成风险集中，最后两天几乎全部用于
-修集成问题（4 个缺陷里有 2 个是那时发现的）。下一轮会把"每周至少合并 3 个 PR"
-写进流程约束。
+**We acknowledge the process problem**: deferring merges concentrated integration
+risk, and two of the four defects we found were discovered during those last two
+days. The next iteration would impose a rule of at least three merged PRs per
+week.
 
-### 6.3 过程改进（老师要求"explain any process improvement"）
+### 5.3 Process improvements
 
-我们做了两项别人通常不做的过程改造：
+Two process changes are worth reporting because they are not standard practice in
+course projects.
 
-1. **机器强制的目录所有权**。`roles.json` 定义每个角色能改哪些路径与哪个 GitHub 账号，
-   CI 在每个 PR 上校验：改到别人目录直接红、用别人账号推别人分支直接红、直推 main 被
-   GitHub ruleset 拒绝。**这不是靠自觉，是靠一条命令的输出。**
-   实际拦下过一次：成员想把难例加进 `examples/`，CI 拒绝，改为提交给组长统一加入。
+**(a) Machine-enforced directory ownership.** `roles.json` maps each role to the
+paths it may modify and to the GitHub account that may push them. A CI check runs
+on every pull request: modifying another role's directory fails the check, pushing
+another member's branch fails it, and a direct push to `main` is rejected by a
+GitHub ruleset. This is not an honour system; it is the output of a command.
 
-2. **实验强制自报客户端身份**。真模型实验第一次跑出 5/5，耗时却与假模型一致——排查发现
-   `default_client()` 在缺少 API key 时**静默退化**成脚本化假模型，报告上完全看不出来。
-   修复方式：降级时向 stderr 报警，并让实验输出第一行强制打印客户端身份。
-   **降级不能静默**成了团队的共识。
+It caught a real case: a member tried to add hard test cases under `examples/`,
+the check refused, and the change was routed through the team lead instead of
+being merged silently. That matters because the regression tests iterate over the
+whole `examples/` directory — an unsolvable case added by anyone would have turned
+someone else's tests red the next day with no trace of who added it.
+
+**(b) Experiments must report their own client identity.** Our first real-model
+run reported a perfect score in suspiciously fake-model timings. The cause: when
+no API key is configured, `default_client()` silently degraded to the scripted
+baseline, and nothing in the output said so. The fix is twofold — degradation
+prints a loud warning to stderr, and every experiment prints the client identity
+as its first line. "Degradation must be audible" became a team rule.
 
 ---
 
-## 7. Evaluation（2–5 页 ≈ 2000 词）
+## 6. Evaluation
 
-> **负责人：陶志远（主）、李垚晖（界面部分）**　**状态：数据齐全，需扩写**
+> **Owners: Zhiyuan Tao (6.1–6.3), Yaohui Li (6.5)** — the data below is real;
+> expand the prose.
 
-### 7.1 实验设置
+### 6.1 Setup
 
-- 环境：Windows，Python 3.13/3.15，Node 26
-- 模型：`deepseek-chat`（OpenAI 兼容接口）；对照组为脚本化基线（只会修预置的 5 个 bug）
-- 语料：7 个种子缺陷
+- Environment: Windows; Python 3.13/3.15; Node 26
+- Model: `deepseek-chat` through an OpenAI-compatible endpoint
+- Baseline: a scripted client that can only replay a fixed table of five fixes
+- Corpus: seven seeded defects
 
-| 用例 | 缺陷类型 | 难度 |
+| Case | Defect | Difficulty |
 |---|---|---|
-| syntax_error | 缺冒号 | 简单 |
-| name_error | 函数名拼写错 | 简单 |
-| off_by_one | 循环少走一步 | 简单 |
-| empty_input | 空列表除零 | 简单 |
-| broken_project | 逻辑错 + 越界（两个 bug）| 简单 |
-| plural（难） | 单复数边界 | 难 |
-| dedup（难） | 去重且保持顺序，含不可哈希对象 | 难 |
+| `syntax_error` | missing colon | easy |
+| `name_error` | misspelled function name | easy |
+| `off_by_one` | loop runs one step short | easy |
+| `empty_input` | division by zero on an empty list | easy |
+| `broken_project` | two bugs: arithmetic and index | easy |
+| `plural` | singular/plural boundary | **hard** |
+| `dedup` | de-duplicate preserving order, with unhashable items | **hard** |
 
-### 7.2 结果
+### 6.2 Results
 
-| 用例 | 脚本化基线 | deepseek-chat |
+| Case | Scripted baseline | `deepseek-chat` |
 |---|---|---|
-| 5 个简单用例 | 1 轮通过 | 1 轮通过 |
-| plural | **3 轮失败** | **第 2 轮通过** |
-| dedup | **3 轮失败** | **第 2 轮通过** |
-| 通过率 | 5/7 ≈ 71% | 7/7 = 100% |
+| five easy cases | pass, 1 round | pass, 1 round |
+| `plural` (hard) | **fail after 3 rounds** | **pass on round 2** |
+| `dedup` (hard) | **fail after 3 rounds** | **pass on round 2** |
+| pass rate | 5/7 ≈ 71 % | 7/7 = 100 % |
 
-**修复率对比如图：**
+![Repair rate comparison](assets/repair_rate.png)
 
-![](assets/repair_rate.png)  ← 需要从 PPT 第 8 页截图或重画
+### 6.3 What the numbers do and do not show
 
-### 7.3 讨论：这个数字说明什么、不说明什么
+**They show** that the whole chain — upload, generation, sandbox verification,
+feedback-driven retry — works end to end, and that the loop genuinely contributes
+on hard cases.
 
-**说明**：从上传、生成、沙箱验证到回灌重试的整条链路是通的，接上真模型即可用；
-**闭环在难例上确实承担了修复工作**。
+**They do not show** that the model is strong. The five easy cases are superficial
+errors that either client repairs in one round. The evidential weight sits in the
+hard-case row: 0 % versus 100 %, and the successful runs failed their first
+attempt. Reporting 7/7 alone would have demonstrated nothing.
 
-**不说明**：模型有多强。5 个简单用例属于浅层错误，两者都能一次做对。
-**真正的实验价值在难例那一行**：基线 0%、真模型 100%，且第一轮失败——如果只报 7/7，
-反而说明不了任何事。
+### 6.4 Comparison with existing tools
 
-### 7.4 与现有工具的比较
+> 【必写，老师要求 "compare to the results of existing tools"】
+> 不做同环境重跑（时间与许可都不允许），改为维度对照，并明确写"我们不在修复
+> 能力上竞争"。
 
-【**必写，老师要求 "compare to the results of existing tools"**】
-
-写法建议：不做同环境重跑（时间与许可都不允许），改为**在维度上对照**：
-
-| 维度 | 研究原型（如 SWE-agent 类） | 我们 |
+| Dimension | Research prototypes (SWE-agent class) | Ours |
 |---|---|---|
-| 输入 | 完整仓库 | 单个 `.py` 文件 |
-| 验证 | 仓库内测试 | 生成的沙箱测试 + 冒烟 |
-| 多轮 | 有（agent 循环） | 有（3 轮硬上限） |
-| 界面 | 命令行 | Web + 前后对比 |
-| 可复现 | 需环境 | 一条命令跑完 7 个用例 |
+| Input | full repository | single `.py` file |
+| Validation | tests inside the repository | sandbox run of the seeded test |
+| Iteration | yes, agent loop | yes, hard cap of 3 rounds |
+| Interface | command line | web UI with side-by-side diff |
+| Reproducibility | environment-dependent | one command runs all seven cases |
 
-**诚实结论**：我们不在"修复能力"上与它们竞争——它们面对真实仓库、规模大得多；
-我们的贡献是把其中被验证有效的"沙箱执行 + 失败回灌"做成**单文件、可观察、可复现**的
-形态，并给出一个能区分模型强弱的用例梯度。
+**Honest conclusion:** we do not compete on repair capability — those systems
+handle real repositories at a scale we do not attempt. Our contribution is to
+take the two elements they validate and make them **single-file, observable and
+reproducible**, plus a corpus that separates model strengths.
 
-### 7.5 验收场景（老师要求 acceptance test scenarios）
+### 6.5 Acceptance scenarios
 
-按用户视角写 3 个场景，每个配"预期"与"实测"：
+> **Owner: Yaohui Li.** Three user-level scenarios, each with expected and
+> observed outcome. Source material: `docs/DEMO.md`.
 
 ```text
-场景 1：上传一个有两个 bug 的文件 → 期望 1 轮修好、对比视图显示 2 行改动 → 实测通过
-场景 2：上传一个修不好的文件 → 期望三轮后明确失败并给出每轮原因 → 实测通过
-场景 3：第二个账号登录 → 期望看不到第一个账号的历史 → 实测通过（404）
+Scenario 1  Upload a file with two bugs
+            Expect: repaired in 1 round, diff view shows 2 changed lines
+            Observed: ______
+
+Scenario 2  Upload a file the client cannot repair
+            Expect: fails after 3 rounds with a per-round reason
+            Observed: ______
+
+Scenario 3  Log in as a second account
+            Expect: the first account's history is invisible (404)
+            Observed: ______
 ```
 
-`user feedback`：本项目未做正式用户调研，**如实写"未做"**，并说明原因（时间）。
+**User feedback**: we did not run a formal user study. We state this plainly
+rather than substituting anecdote; the reason is the compressed timeline, and it
+is the first thing we would add given another iteration.
 
 ---
 
-## 8. Conclusion（1 页 ≈ 400 词）
+## 7. Conclusion
 
-> **负责人：组长**　**状态：初稿**
+> **Owner: Zichen Yuan** — expand to ~400 words.
 
-【约 400 词，压缩 6/7 两节，给出三点结论 + 未来工作】
+Three conclusions.
 
-要点：
-1. 把"验证"收进系统内部，是让 AI 修码从"建议"变成"修复"的关键一步；
-2. 闭环的价值只在难例上显现，评估语料必须有梯度；
-3. 工程上，人管人的规则不如机器判的规则——目录所有权 CI 省掉的是每周的边界谈判。
+First, moving verification **inside** the system is what turns "AI suggests a
+change" into "AI repaired the code". The user no longer has to be the oracle.
 
-未来工作：多文件项目、容器级隔离、前端端到端测试、更大规模的用例梯度。
+Second, the value of a repair loop only becomes visible on cases the one-shot
+client cannot solve. An evaluation corpus without a difficulty gradient will
+report a number that means nothing; ours reports 5/7 versus 7/7 precisely because
+it contains cases that separate them.
+
+Third, on process: rules that humans enforce cost a negotiation every week, while
+rules a machine enforces cost one afternoon to build. The ownership CI removed
+the recurring question of who may touch which file — and it caught a real
+boundary violation that a verbal agreement would have missed.
+
+**Future work**: multi-file and archive uploads; container-level isolation instead
+of a temporary directory; end-to-end tests for the frontend; a longer difficulty
+gradient in the corpus; and a small user study, which this project did not run.
 
 ---
 
-## 9. Contribution 与 Self-reflection
+## 8. Contribution and Self-reflection
 
-> **每人自己写自己那一段，各约 200 词**
+### 8.1 Relative contribution
 
-### 9.1 相对贡献表（按老师给的公式折算）
+> **Fill in hours per sprint. The course computes the mean, divides each member's
+> total by it, and pro-rates the final mark. If the table is missing, all members
+> are assumed equal.**
 
-**老师要求**：工时或故事点 → 计算均值 → 每人 / 均值 = 系数 → 总评按系数折算。
-**不填则默认均分。**
-
-| 成员 | Sprint 1 工时 | Sprint 2 工时 | Sprint 3 工时 | 合计 | 系数 |
+| Member | Sprint 1 (h) | Sprint 2 (h) | Sprint 3 (h) | Total | Ratio |
 |---|---|---|---|---|---|
-| 姬烨 | | | | | |
-| 胡慧妍 | | | | | |
-| 钟洋 | | | | | |
-| 陶志远 | | | | | |
-| 李垚晖 | | | | | |
-| <组长> | | | | | |
+| Zichen Yuan | | | | | |
+| Zhiyuan Tao | | | | | |
+| Ye Ji | | | | | |
+| Yang Zhong | | | | | |
+| Huiyan Hu | | | | | |
+| Yaohui Li | | | | | |
 
-**可参考的客观记录**（不是工时，但能佐证）：
+Objective records that corroborate the split (**not** a substitute for hours):
 
-| 成员 | 提交数 | 成员 PR 数 | 主要交付 |
+| Member | Commits | Member PRs | Main deliverables |
 |---|---|---|---|
-| 姬烨 | 13 | 2 | 后端、认证、白名单、轮次进度 |
-| 胡慧妍 | 7 | 1 | Agent 技能、find、管道 |
-| 钟洋 | 13 | 1 | 沙箱、资源限制、两处泄漏修复 |
-| 陶志远 | 14 | 1 | LLM 闭环、真模型实验、难例 |
-| 李垚晖 | 5 | 3 | 前端、对比视图、历史 |
-| <组长> | 59 | 1 | 集成、CI 所有权、评估、合并 |
+| Ye Ji | 13 | 2 | backend, auth, upload whitelist, round progress |
+| Huiyan Hu | 7 | 1 | agent skills, `find`, pipeline |
+| Yang Zhong | 13 | 1 | sandbox, resource limits, two leak fixes |
+| Zhiyuan Tao | 14 | 1 | LLM loop, real-model experiment, hard cases |
+| Yaohui Li | 5 | 3 | frontend, diff view, history |
+| Zichen Yuan | 59 | 1 | integration, ownership CI, evaluation, merges |
 
-> 说明：提交数含合并与集成提交，不等同于工作量；工时以本表为准。
+> Commit counts include merge and integration commits and are **not** a measure of
+> effort; hours in the table above take precedence.
 
-### 9.2 Self-reflection（每人 200 词）
+### 8.2 Self-reflection (each member, ~200 words)
 
-模板（**别写"学到了很多"**）：
+> **Template — do not write "I learned a lot".** Each member answers three
+> questions in their own words.
 
 ```text
-· 我负责那层最难的一个决定是：____，因为我当时要在 ____ 和 ____ 之间选
-· 我一开始判断错的地方是：____，后来因为 ____ 才发现
-· 如果再来一次，我会：____
+1. The hardest decision in my layer was ____, because I had to choose between
+   ____ and ____.
+2. I was initially wrong about ____; I found out because ____.
+3. If I did it again, I would ____.
+```
+
+**Student bio** (2–3 sentences each): who you are, your background, what you
+worked on, what you are interested in now.
+
+---
+
+## 9. References
+
+> **Each member adds the works they cited, IEEE numeric style. Renumber at the
+> end. No invented references.**
+
+```text
+[1]
+[2]
 ```
 
 ---
 
-## 10. References
-
-> **各自补自己引过的文献，IEEE 数字格式，最后统一编号**
-
-```text
-[1] ...
-[2] ...
-```
-
----
-
-## 附录 A：周证据索引
-
-`course_evidence/` 下按 `team/` 与 `A/`–`F/` 分目录，每周一个子目录：
+## Appendix A — Weekly evidence index
 
 ```text
 course_evidence/
-├── team/week01..week13/     团队目标、评审、收口记录
-├── A/week01..week13/        后端角色证据
+├── team/week01..week13/     team goals, reviews, wrap-up notes
+├── A/week01..week13/        backend evidence
 ├── B/…  C/…  D/…  E/…  F/…
 ```
 
-## 附录 B：复现方式
+## Appendix B — Reproduction
 
 ```powershell
 git clone https://github.com/CS5351-Group01/CS5351-Group01.git
 cd CS5351-Group01
-powershell -ExecutionPolicy Bypass -File scripts\setup.ps1   # 建环境 + 装依赖 + 跑测试
+powershell -ExecutionPolicy Bypass -File scripts\setup.ps1   # env + deps + tests
 .\.venv\Scripts\python.exe -m pytest tests -q               # 123 passed
-.\.venv\Scripts\python.exe -m eval.run_experiments          # 7 个用例
-.\.venv\Scripts\python.exe run.py                           # 起服务，浏览器打开
+.\.venv\Scripts\python.exe -m eval.run_experiments          # 7 cases
+.\.venv\Scripts\python.exe run.py                           # serve, open browser
 ```
 
 ---
 
-## 交付检查清单（提交前逐项打勾）
+## Submission checklist
 
 ```text
-□ 首页有：组号、队名、项目名、全员姓名 + 学号、GitHub 链接
-□ 字数 ≈ 10000（不含图表、self-reflection、references）
-□ IEEE TSE 格式（用官方 Word 模板）
-□ Related Work 有真实引用，无编造
-□ Software Process 每 sprint 有内容 + burndown chart
-□ Evaluation 有与现有工具的对照
-□ Contribution 表填了工时，或明确说明按均分
-□ 每人有 bio + self-reflection
-□ References 与正文引用一一对应
-□ 导出 PDF，文件名规范，由一名代表提交
-□ 提交前再点一次 GitHub 链接，确认匿名窗口能打开
+□ Title page: group number, team name, project title, all names + student IDs,
+  GitHub link
+□ ~10,000 words (excluding figures, tables, self-reflection, references)
+□ IEEE Transactions on Software Engineering format (official Word template)
+□ Related Work has real citations, nothing invented
+□ Software Process: one subsection per sprint + burndown chart
+□ Evaluation includes a comparison with existing tools
+□ Contribution table filled with hours (or an explicit statement of equal split)
+□ Every member has a bio and a self-reflection
+□ References correspond one-to-one with in-text citations
+□ Exported to PDF, submitted by one representative
+□ GitHub link re-checked in a private browser window
 ```
