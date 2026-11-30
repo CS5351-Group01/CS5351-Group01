@@ -237,28 +237,63 @@ persisted mid-flight so the UI can show progress; the upload whitelist
 constraints on the original-file endpoint (content only, never a server path,
 404 for someone else's task).
 
-### 4.3 Sandbox and resource control (~600 words, Yang Zhong)
+### 4.3 Sandbox and Resource Control
 
-Source material: `REPORT.md` §4.3, already written in Chinese — translate and
-extend. Must cover the three protections, each tied to a real failure:
+The repair loop executes code that a language model has just generated, which is
+untrusted by construction: it may fail to parse, loop forever, print unbounded
+output, or try to write outside the project. The sandbox layer is therefore not a
+thin wrapper around `subprocess`; it decides what a single repair attempt is
+allowed to influence. It provides three protections, and each exists because of a
+failure observed during development rather than because of a checklist.
 
-1. **Copy isolation** — the project is copied to a temporary directory and
-   removed on exit. Two leaks were found while testing this: a failure during
-   `__enter__` left the directory behind because `__exit__` is never called
-   (found by intercepting `mkdtemp`), and a missing working directory raised
-   `NotADirectoryError` straight through the caller because only
-   `TimeoutExpired` was caught.
-2. **Time budget** — a per-call timeout alone does not bound a task: three rounds
-   stuck for 60 s each is 180 s. A `TimeBudget` gives the whole task 120 s and
-   each call takes `min(per-call timeout, remaining budget)`; once exhausted, no
-   further subprocess is started.
-3. **Output cap** — a test that prints a hundred thousand lines inflates both
-   memory and the prompt. The first implementation silently sliced the tail; the
-   current one keeps the tail (where the summary lives), inserts an explicit
-   truncation marker, and exposes `RunResult.truncated`.
+**Copy isolation.** Every attempt runs on a copy of the project in a temporary
+directory, deleted when the `with` block exits; the uploaded original is only
+read. Two leaks were found while testing this guarantee. First, `__enter__`
+creates the temporary directory before copying, so a failure during the copy — a
+missing source directory, or one of the size limits below — propagates out of
+`__enter__`; because `__exit__` is then never called, the directory survives
+forever. The leak is invisible from the test's own assertion, which is why the
+test intercepts `mkdtemp` and asserts against the path it returns. Second,
+`run_pytest` started its subprocess with `cwd` set to the sandbox root; when that
+root had disappeared, `subprocess.run` raised `NotADirectoryError`, but the
+implementation caught only `TimeoutExpired`. The exception reached the caller and
+turned one failed round into a failed request. Both are now regression-tested:
+the first by cleaning up inside `__enter__`, the second by catching `OSError` and
+returning a failed `RunResult` instead of raising.
 
-Also state explicitly why this is **minimal sufficiency** rather than container
-isolation — and that container isolation is future work.
+**Time budget.** A per-call timeout does not bound a task. With `max_iters = 3`
+and a 60-second per-call timeout, three pathological rounds take 180 seconds, and
+nothing in the loop notices that the user is still waiting. A `TimeBudget` object
+is created once per task with a total of 120 seconds; each call receives
+`min(per-call timeout, remaining budget)`, so no single call can overshoot the
+task. Once the budget is exhausted, `run_pytest` starts no further subprocess and
+returns a failed result immediately, with `duration_ms == 0`. This matters more
+than it appears: the guarantee holds even if the caller ignores `timed_out` and
+keeps looping, which is precisely the kind of bug this style of code attracts. The
+test asserts both halves — that the first round is genuinely interrupted, and that
+the second and third start no process. One honest limitation: the budget is
+checked before each call rather than enforced by a watchdog, so a task can overrun
+by at most the last slice it was allowed to start.
+
+**Output cap.** A failing test can print hundreds of kilobytes, inflating both
+process memory and the prompt sent back to the model. The first implementation
+kept the last 8000 characters with a plain slice. That is silent data loss: the
+caller cannot distinguish a short failure from a truncated one, and neither can
+the model. The current implementation still keeps the tail — pytest's summary
+lives there — but prefixes an explicit `[output truncated]` marker and sets
+`RunResult.truncated`, which is also surfaced in the feedback text.
+
+Two bounds complete the picture: at most 5000 files and 50 MB are copied, and both
+limits raise `SandboxError` before any execution begins.
+
+These protections are deliberately *minimally sufficient* rather than container
+isolation. The sandbox runs with the same privileges as the server, so generated
+code that opened `%USERPROFILE%\.ssh` or dialled out would still succeed, and only
+the direct child process is guaranteed to be terminated. Containerisation, or an
+OS-level job object with memory and CPU quotas, is future work. What the current
+design does buy is narrower but real: the three failure modes actually observed —
+a corrupted project, a hung worker, an unbounded log — cannot escape the attempt
+that caused them.
 
 ### 4.4 Frontend and interaction (~500 words, Yaohui Li)
 
@@ -466,7 +501,7 @@ gradient in the corpus; and a small user study, which this project did not run.
 | Zichen Yuan | | | | | |
 | Zhiyuan Tao | | | | | |
 | Ye Ji | | | | | |
-| Yang Zhong | | | | | |
+| Yang Zhong | 12 | 13 | 9 | 34 | |
 | Huiyan Hu | | | | | |
 | Yaohui Li | | | | | |
 
@@ -496,8 +531,30 @@ Objective records that corroborate the split (**not** a substitute for hours):
 3. If I did it again, I would ____.
 ```
 
+**Yang Zhong.** (1) The hardest decision in my layer was how far isolation should
+go, because I had to choose between a directory-level sandbox the team could
+finish and integrate within two weeks, and containerisation that would have been
+more defensible but would not have shipped. I chose the former, and then paid for
+it by being explicit about what it does not protect against; the measurement that
+settled it was cost, since every extra isolation layer was another week of
+integration we did not have. (2) I was initially wrong about `__exit__`: I assumed
+that leaving a `with` block was enough to clean up after a failed setup. It is not
+— when `__enter__` raises, `__exit__` never runs. I found out only when a test that
+intercepted `mkdtemp` showed the directory still on disk after construction had
+failed; the test cost three lines, and the defect had been there since the first
+commit. (3) If I did it again, I would write the failure-path tests before the
+happy path. Both leaks I found sat on the error path, and both stayed invisible for
+a week because every test exercised the successful case first — a test that cannot
+fail is worse than no test, because it certifies the wrong thing.
+
 **Student bio** (2–3 sentences each): who you are, your background, what you
 worked on, what you are interested in now.
+
+**Yang Zhong** — undergraduate in the Department of Computer Science, City
+University of Hong Kong (Dongguan). He built the sandbox and resource-control
+layer of the repair agent: copy isolation, the task-level time budget, output
+truncation, and the two leak fixes those tests exposed. He is currently interested
+in developer tooling and in the reliability of code written by language models.
 
 ---
 
