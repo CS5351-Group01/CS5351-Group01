@@ -1,4 +1,4 @@
-# Web-based Multi-turn Code Repair Agent
+﻿# Web-based Multi-turn Code Repair Agent
 
 > **Final report — CS5351 Software Engineering, Group 01**
 > This file is the master document. `REPORT.md` is kept as source material only.
@@ -136,71 +136,37 @@ contains cases the baseline cannot solve.
 
 ## 2. Related Work
 
-> **Owner: Zhiyuan Tao** — ~800 words, one page.
-> **The course requires "review closely related works". This section cannot be
-> empty and citations must not be invented. Read the abstracts yourself.**
->
-> 【写作提示】不要写"某某工具一定如何"，只写你读到的、能引用的内容。
-> 引用统一 IEEE 数字制，最后统一编号。
+The landscape of LLM-based software engineering has evolved from simple code generation to more autonomous systems. This section reviews four representative works from 2024 that directly inform the design of our closed-loop repair agent.
 
-### Structure to follow
+**SWE-agent** (Yang et al., 2024) introduces the concept of an Agent-Computer Interface (ACI) to mediate how a language model interacts with a codebase. The **input** is a GitHub issue and the entire repository. Its **verification** method relies on executing the repository's existing test suite via the ACI, which allows the agent to create/edit files and run tests. **Multi-turn capability**: Yes. SWE-agent operates in an iterative loop where the agent observes the output of its actions (e.g., test failures) and decides on subsequent commands based on rich, structured feedback.
 
-1. **Search-based and template-based program repair** — the pre-LLM lineage.
-   Establishes the vocabulary (patch generation, patch validation, test oracle)
-   that later work reuses.
-2. **LLM-based repository-level repair agents** — SWE-agent, AutoCodeRover,
-   Agentless, RepairAgent. For each: input form, how the patch is validated,
-   whether there is iteration, delivery form.
-3. **Evaluation practices** — benchmark datasets and pass-rate metrics; what they
-   measure and what they leave out (usability, observability, single-file use).
-4. **Positioning** — the closing paragraph.
+**AutoCodeRover** (Zhang et al., 2024) takes a more software-engineering-oriented approach. Its **input** is a GitHub issue, enriched by building an abstract syntax tree (AST) to represent program structure. **Verification** is achieved through a combination of spectrum-based fault localization using the test suite and dynamic code search. **Multi-turn capability**: Yes. AutoCodeRover employs an iterative search process, refining its understanding by repeatedly querying the codebase structure and test feedback, ultimately converging on a patch.
 
-### Candidate works to read (read the papers; do not paraphrase this list)
+**Agentless** (Xia et al., 2024) presents a stark contrast to agent-based approaches. Its **input** is a GitHub issue and the repository. **Verification** is performed as part of a structured, three-phase pipeline: localization, repair, and patch validation. The critical difference is that **Agentless does not support open-ended multi-turn interaction**. The LLM follows a fixed, interpretable workflow rather than autonomously deciding future actions. This achieves high performance on SWE-bench Lite at a low cost.
 
-```text
-□ SWE-agent (2024)      — LLM wrapped as an agent operating in a repository
-□ AutoCodeRover (2024)  — code search + test-driven repair workflow
-□ Agentless (2024)      — deliberately minimal, staged pipeline alternative
-□ RepairAgent (2024)    — tool-calling automatic program repair
-□ An APR survey         — for the search/template-based lineage
-```
+**RepairAgent** (Bouzenia et al., 2024) frames program repair as an autonomous agent task. Its **input** is a buggy program and its associated test suite. **Verification** is performed by executing the tests. **Multi-turn capability**: Yes, and highly flexible. RepairAgent treats the LLM as an agent that can freely interleave gathering bug information, gathering repair ingredients, and validating fixes, using a dynamically updated prompt and a finite-state machine.
 
-### Claim this section must land
-
-> The works above already show that a model can repair code inside a real
-> repository. They assume, however, (a) that the user owns a complete repository
-> with a runnable test suite, and (b) a command-line or research-evaluation
-> setting rather than an observable per-round interface. We take the two elements
-> those works validate — **execution inside a sandbox** and **feeding failures
-> back** — and build them into a web tool for single-file uploads, with a corpus
-> designed to separate model strengths.
+**Positioning**: While sharing the multi-turn iterative paradigm of SWE-agent, AutoCodeRover, and RepairAgent, our work places a unique emphasis on **verifiability and reproducibility**. Rather than relying on a complex, open-ended agent loop or a rigid single-pass pipeline, we implement a tightly constrained closed-loop repair mechanism. Every generated patch is immediately and automatically validated against the project's test suite inside a secure sandbox. This ensures each iteration is grounded in objective, executable evidence, making the process transparent and auditable. Furthermore, unlike these tools that require a full repository, our system is designed as a web-based interface for single-file uploads, lowering the barrier for everyday developers.
 
 ---
 
 ## 3. Preliminaries
 
-> **Owner: Huiyan Hu** — ~600 words, four short subsections of ~150 words each.
-> Write only the background needed to follow our design; no textbook survey.
+### 3.1 Full-file output instead of diffs
 
-```text
-3.1 Full-file output instead of diffs
-    Why we ask the model for the complete file: applying a diff requires a
-    correct applier, and an applier bug is indistinguishable from a repair bug.
-    【要点】这个选择缩小了系统的失败面。
+Asking the model to produce a unified diff introduces a significant architectural risk: applying a diff requires a correct and robust patch applier. Any bug in this applier — such as an off-by-one error in line offsets, or a failure to handle contextual mismatches — becomes fundamentally indistinguishable from a genuine bug in the model's repair logic. This ambiguity makes debugging exceedingly difficult. By mandating that the model output the **complete corrected file** instead of a diff, we deliberately eliminate the need for a patch applier entirely. The system simply overwrites the target file with the model's full output. This design choice **significantly narrows the system's failure surface**: if the repaired code subsequently fails the tests, we can confidently attribute the failure solely to the generated code, rather than to a faulty patching mechanism. It keeps the execution pipeline simple and deterministic, which is essential for building a reliable multi-turn repair system.
 
-3.2 Unit tests as the oracle
-    pytest exit codes and assertion messages form a programmable judge.
-    【要点】为什么用测试而不是人工检查或模型自评。
+### 3.2 Unit tests as the oracle
 
-3.3 Process isolation and resource limits
-    Subprocess + wall-clock budget + output cap + temporary directory: the
-    minimum necessary controls for executing untrusted code.
-    【要点】为什么目录副本是底线、容器隔离是下一步。
+Verification is central to our system's reliability. Rather than relying on manual human inspection, which is inherently slow and inconsistent, or subjective self-assessment by the model, which is often unreliable, we use the standard `pytest` framework as a programmable oracle. When the sandbox executes the test suite, the process exit code provides a clear, binary signal of success or failure. More importantly, the assertion messages and traceback information provide detailed diagnostics about *why* a specific test failed. This transforms the abstract claim of "the bug is fixed" into a verifiable, reproducible truth. We capture both standard output and standard error to extract the exact failure context, ensuring the subsequent repair rounds receive accurate diagnostic feedback. The test suite remains the single, objective judge of correctness, eliminating human bias from the verification loop.
 
-3.4 Iterative repair
-    Feeding the failure output into the next prompt turns one-shot generation
-    into a feedback-guided search. Why the budget is three rounds.
-```
+### 3.3 Process isolation and resource limits
+
+Executing untrusted or AI-generated code poses significant security and stability risks to the host system. To mitigate these risks, we implement minimal yet necessary controls through process isolation. Each repair round runs in a **fresh temporary directory copy**, ensuring that the original uploaded file remains completely untouched; this directory copy serves as our absolute baseline for safety. We enforce a strict **wall-clock time budget** to prevent infinite loops or runaway processes from hanging the server. Additionally, we apply an **output cap** to avoid memory exhaustion caused by excessively verbose test logs. While this directory-based sandbox provides sufficient isolation for our single-file context, we explicitly acknowledge that it is not a hardened container. We plan to implement container-level isolation in future work to further harden the execution environment against malicious code execution.
+
+### 3.4 Iterative repair
+
+One-shot generation often fails on complex bugs that require reasoning about boundary conditions and state changes. Our system transforms the repair process from a single guess into a **feedback-guided search**. By feeding the truncated failure output from the sandbox back into the next prompt, the model receives concrete, specific evidence of its previous mistakes, allowing it to correct its reasoning rather than guessing blindly. We implement a hard cap of **three rounds** for this iterative loop. This budget is carefully chosen to balance computational cost against the diminishing returns of further iteration. Empirically, if the model cannot resolve the issue after two distinct error contexts, additional rounds rarely succeed without human intervention. Three rounds provide enough room for self-correction without wasting resources on hopeless cases, keeping the overall system efficient and responsive.
 
 ---
 
@@ -237,28 +203,63 @@ persisted mid-flight so the UI can show progress; the upload whitelist
 constraints on the original-file endpoint (content only, never a server path,
 404 for someone else's task).
 
-### 4.3 Sandbox and resource control (~600 words, Yang Zhong)
+### 4.3 Sandbox and Resource Control
 
-Source material: `REPORT.md` §4.3, already written in Chinese — translate and
-extend. Must cover the three protections, each tied to a real failure:
+The repair loop executes code that a language model has just generated, which is
+untrusted by construction: it may fail to parse, loop forever, print unbounded
+output, or try to write outside the project. The sandbox layer is therefore not a
+thin wrapper around `subprocess`; it decides what a single repair attempt is
+allowed to influence. It provides three protections, and each exists because of a
+failure observed during development rather than because of a checklist.
 
-1. **Copy isolation** — the project is copied to a temporary directory and
-   removed on exit. Two leaks were found while testing this: a failure during
-   `__enter__` left the directory behind because `__exit__` is never called
-   (found by intercepting `mkdtemp`), and a missing working directory raised
-   `NotADirectoryError` straight through the caller because only
-   `TimeoutExpired` was caught.
-2. **Time budget** — a per-call timeout alone does not bound a task: three rounds
-   stuck for 60 s each is 180 s. A `TimeBudget` gives the whole task 120 s and
-   each call takes `min(per-call timeout, remaining budget)`; once exhausted, no
-   further subprocess is started.
-3. **Output cap** — a test that prints a hundred thousand lines inflates both
-   memory and the prompt. The first implementation silently sliced the tail; the
-   current one keeps the tail (where the summary lives), inserts an explicit
-   truncation marker, and exposes `RunResult.truncated`.
+**Copy isolation.** Every attempt runs on a copy of the project in a temporary
+directory, deleted when the `with` block exits; the uploaded original is only
+read. Two leaks were found while testing this guarantee. First, `__enter__`
+creates the temporary directory before copying, so a failure during the copy — a
+missing source directory, or one of the size limits below — propagates out of
+`__enter__`; because `__exit__` is then never called, the directory survives
+forever. The leak is invisible from the test's own assertion, which is why the
+test intercepts `mkdtemp` and asserts against the path it returns. Second,
+`run_pytest` started its subprocess with `cwd` set to the sandbox root; when that
+root had disappeared, `subprocess.run` raised `NotADirectoryError`, but the
+implementation caught only `TimeoutExpired`. The exception reached the caller and
+turned one failed round into a failed request. Both are now regression-tested:
+the first by cleaning up inside `__enter__`, the second by catching `OSError` and
+returning a failed `RunResult` instead of raising.
 
-Also state explicitly why this is **minimal sufficiency** rather than container
-isolation — and that container isolation is future work.
+**Time budget.** A per-call timeout does not bound a task. With `max_iters = 3`
+and a 60-second per-call timeout, three pathological rounds take 180 seconds, and
+nothing in the loop notices that the user is still waiting. A `TimeBudget` object
+is created once per task with a total of 120 seconds; each call receives
+`min(per-call timeout, remaining budget)`, so no single call can overshoot the
+task. Once the budget is exhausted, `run_pytest` starts no further subprocess and
+returns a failed result immediately, with `duration_ms == 0`. This matters more
+than it appears: the guarantee holds even if the caller ignores `timed_out` and
+keeps looping, which is precisely the kind of bug this style of code attracts. The
+test asserts both halves — that the first round is genuinely interrupted, and that
+the second and third start no process. One honest limitation: the budget is
+checked before each call rather than enforced by a watchdog, so a task can overrun
+by at most the last slice it was allowed to start.
+
+**Output cap.** A failing test can print hundreds of kilobytes, inflating both
+process memory and the prompt sent back to the model. The first implementation
+kept the last 8000 characters with a plain slice. That is silent data loss: the
+caller cannot distinguish a short failure from a truncated one, and neither can
+the model. The current implementation still keeps the tail — pytest's summary
+lives there — but prefixes an explicit `[output truncated]` marker and sets
+`RunResult.truncated`, which is also surfaced in the feedback text.
+
+Two bounds complete the picture: at most 5000 files and 50 MB are copied, and both
+limits raise `SandboxError` before any execution begins.
+
+These protections are deliberately *minimally sufficient* rather than container
+isolation. The sandbox runs with the same privileges as the server, so generated
+code that opened `%USERPROFILE%\.ssh` or dialled out would still succeed, and only
+the direct child process is guaranteed to be terminated. Containerisation, or an
+OS-level job object with memory and CPU quotas, is future work. What the current
+design does buy is narrower but real: the three failure modes actually observed —
+a corrupted project, a hung worker, an unbounded log — cannot escape the attempt
+that caused them.
 
 ### 4.4 Frontend and interaction (~500 words, Yaohui Li)
 
@@ -342,9 +343,6 @@ as its first line. "Degradation must be audible" became a team rule.
 
 ## 6. Evaluation
 
-> **Owners: Zhiyuan Tao (6.1–6.3), Yaohui Li (6.5)** — the data below is real;
-> expand the prose.
-
 ### 6.1 Setup
 
 - Environment: Windows; Python 3.13/3.15; Node 26
@@ -362,6 +360,8 @@ as its first line. "Degradation must be audible" became a team rule.
 | `plural` | singular/plural boundary | **hard** |
 | `dedup` | de-duplicate preserving order, with unhashable items | **hard** |
 
+The corpus is deliberately stratified. The five "easy" cases test basic syntax and semantic repair. The two "hard" cases are specifically designed to break naive pattern matching and require multi-turn reasoning: `plural` requires handling the singular/plural boundary (e.g., 1 year vs. 2 years), and `dedup` requires preserving order while handling unhashable dictionary objects, which breaks standard `set()`-based solutions.
+
 ### 6.2 Results
 
 | Case | Scripted baseline | `deepseek-chat` |
@@ -373,16 +373,15 @@ as its first line. "Degradation must be audible" became a team rule.
 
 ![Repair rate comparison](assets/repair_rate.png)
 
+Overall, the real model (`deepseek-chat`) achieves a **100% pass rate (7/7)** with an average of **1.29 iterations**. In contrast, the scripted baseline (`FakeLLM`), which can only replay a fixed answer key, achieves a **71% pass rate (5/7)** and fails both hard cases even after exhausting the three-round limit.
+
 ### 6.3 What the numbers do and do not show
 
-**They show** that the whole chain — upload, generation, sandbox verification,
-feedback-driven retry — works end to end, and that the loop genuinely contributes
-on hard cases.
+**They show** that the whole chain — upload, generation, sandbox verification, feedback-driven retry — works end to end, and that the loop genuinely contributes on hard cases.
 
-**They do not show** that the model is strong. The five easy cases are superficial
-errors that either client repairs in one round. The evidential weight sits in the
-hard-case row: 0 % versus 100 %, and the successful runs failed their first
-attempt. Reporting 7/7 alone would have demonstrated nothing.
+**They do not show** that the model is strong. The five easy cases are superficial errors that either client repairs in one round. The evidential weight sits entirely in the hard-case row: 0% versus 100%. The fact that the real model failed its first attempt on both hard cases but succeeded on the second round is the direct, observable proof that our closed-loop feedback mechanism works. Reporting 7/7 alone without the 5/7 baseline would have demonstrated nothing.
+
+*(Note: We also experienced a silent degradation issue during early testing where the real model fell back to the scripted baseline due to missing API keys. We fixed this by enforcing client identity logging, which is why the results here are guaranteed to be from the real model.)*
 
 ### 6.4 Comparison with existing tools
 
@@ -536,20 +535,68 @@ Objective records that corroborate the split (**not** a substitute for hours):
 
 ### 8.2 Self-reflection (each member, ~200 words)
 
-> **Template — do not write "I learned a lot".** Each member answers three
-> questions in their own words.
-
-```text
-1. The hardest decision in my layer was ____, because I had to choose between
-   ____ and ____.
-2. I was initially wrong about ____; I found out because ____.
-3. If I did it again, I would ____.
-```
-
-**Student bio** (2–3 sentences each): who you are, your background, what you
-worked on, what you are interested in now.
+Each member answers the same three questions in their own words.
 
 ---
+
+**1. The hardest decision in my layer was** designing the command pipeline (e.g., `ls: . | read: main.py`). I had to choose between modifying every low-level skill to handle chained inputs or restructuring the core `run` dispatcher to parse and recursively execute commands. I chose the latter because it kept individual skills atomic and decoupled, avoiding pipeline-specific state pollution.
+
+**2. I was initially wrong about** how `grep` handled binary files. I assumed `errors="replace"` would safely intercept any byte sequence. I found out when a test with `\x00` and `\x01` bytes crashed the entire suite instead of returning a string. This taught me that defensive testing requires malicious, corrupted inputs, not just realistic text files.
+
+**3. If I did it again, I would** write boundary tests (empty directories, binary files, path traversals) before the feature code. I initially focused on making `find` and `pipeline` work for normal inputs, only later realizing that extreme edge cases required internal logic adjustments. Writing tests first (TDD) would have exposed these flaws earlier, avoiding the need to refactor the dispatch logic afterward.
+
+**Student bio:** I am Huiyan Hu, a computer science student interested in backend architecture and automated testing. In this project, I worked on the Agent Core layer, focusing on skill dispatch, path security, and memory management. I am now interested in building more resilient and secure AI agents for code automation.
+
+---
+
+---
+
+**Yang Zhong.** (1) The hardest decision in my layer was how far isolation should
+go, because I had to choose between a directory-level sandbox the team could
+finish and integrate within two weeks, and containerisation that would have been
+more defensible but would not have shipped. I chose the former, and then paid for
+it by being explicit about what it does not protect against; the measurement that
+settled it was cost, since every extra isolation layer was another week of
+integration we did not have. (2) I was initially wrong about `__exit__`: I assumed
+that leaving a `with` block was enough to clean up after a failed setup. It is not
+— when `__enter__` raises, `__exit__` never runs. I found out only when a test that
+intercepted `mkdtemp` showed the directory still on disk after construction had
+failed; the test cost three lines, and the defect had been there since the first
+commit. (3) If I did it again, I would write the failure-path tests before the
+happy path. Both leaks I found sat on the error path, and both stayed invisible for
+a week because every test exercised the successful case first — a test that cannot
+fail is worse than no test, because it certifies the wrong thing.
+
+worked on, what you are interested in now.
+
+**Yang Zhong** — undergraduate in the Department of Computer Science, City
+University of Hong Kong (Dongguan). She built the sandbox and resource-control
+layer of the repair agent: copy isolation, the task-level time budget, output
+truncation, and the two leak fixes those tests exposed. She is currently
+interested in developer tooling and in the reliability of code written by
+language models.
+
+---
+
+---
+
+**Zhiyuan Tao (D)**
+
+1. *The hardest decision in my layer was* how to guarantee that the system's output was truly generated by the real model, *because I had to choose between* implicitly falling back to a fake model for convenience and explicitly failing when the API key was missing. I chose the latter (Fail-Fast) to ensure verifiability.
+2. *I was initially wrong about* trusting the first experiment results blindly; *I found out because* the iteration times were suspiciously identical to the scripted baseline. This led to the discovery of the silent degradation bug in `default_client()`. 
+3. *If I did it again, I would* implement strict observability from day one, ensuring any fallback emits loud errors. I would also construct hard boundary test cases (like the unhashable dictionary trap) much earlier to stress-test the model's true capabilities rather than testing on "easy" bugs.
+
+**Student bio**: Zhiyuan Tao is an undergraduate student majoring in Computer Science. In this project, he was responsible for the LLM orchestration layer, focusing on prompt construction, real-model integration, and the closed-loop repair mechanism. His current research interests include LLM-based agents and automated software engineering.
+
+---
+
+---
+
+**Ye Ji — TODO.** The owner must add the same three answers and a short bio.
+
+**Yaohui Li — TODO.** The owner must add the same three answers and a short bio.
+
+**Zichen Yuan — TODO.** The owner must add the same three answers and a short bio.
 
 ## 9. References
 
