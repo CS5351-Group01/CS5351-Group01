@@ -501,7 +501,7 @@ gradient in the corpus; and a small user study, which this project did not run.
 | Zichen Yuan | | | | | |
 | Zhiyuan Tao | | | | | |
 | Ye Ji | | | | | |
-| Yang Zhong | 12 | 13 | 9 | 34 | |
+| Yang Zhong | 10 | 12 | 12 | 34 | |
 | Huiyan Hu | | | | | |
 | Yaohui Li | | | | | |
 
