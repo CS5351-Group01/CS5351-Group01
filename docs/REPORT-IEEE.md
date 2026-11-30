@@ -228,14 +228,63 @@ never damage the uploaded original.
 
 ### 4.2 Backend and API (~600 words, Ye Ji)
 
-Must cover: the seven endpoints (`register`, `login`, `me`, `POST /tasks`,
-`GET /tasks`, `GET /tasks/{id}`, `GET /tasks/{id}/original`); JWT implemented on
-the standard library (HS256 + pbkdf2) without third-party dependencies; the task
-state machine (`pending → running → success | failed`) with the round number
-persisted mid-flight so the UI can show progress; the upload whitelist
-(`ALLOWED_SUFFIXES = {".py"}`, checked **before** reading the file); and the
-constraints on the original-file endpoint (content only, never a server path,
-404 for someone else's task).
+The backend is the only layer that knows about users, files and task state. It
+exposes seven endpoints: register, login, me, create task, list tasks, fetch one
+task and fetch the original upload. All of them are thin: they validate input,
+touch the database through a request-scoped session, and delegate execution to
+the background runner. No endpoint imports the sandbox or calls a model
+directly; that boundary is what lets the backend tests run without network
+access. Malformed payloads fail with 422 before the handler runs, which keeps the
+endpoint code free of repetitive checks.
+
+Authentication is implemented on the standard library. Passwords are stored as
+PBKDF2-HMAC-SHA256 with 120,000 iterations and a per-user random salt;
+verification uses `hmac.compare_digest`. Tokens are HS256 JWTs with `sub`, `iat`
+and `exp` claims, signed with `APP_SECRET` and valid for thirty minutes. We wrote
+the encoder and decoder ourselves rather than adding a JWT dependency: the format
+is two base64url segments and one HMAC, the code is under a hundred lines, and it
+removes a supply-chain dependency from the authentication path. The decoder
+checks the signature before parsing the payload and rejects expired tokens; every
+failure becomes 401 with a `WWW-Authenticate` header, never a 500. A token whose
+`sub` does not resolve to a user is also 401, so deleting a user invalidates their
+sessions immediately. Registration lower-cases the address, rejects duplicates
+with 400, and requires a password of at least six characters.
+
+Task creation accepts one uploaded file. The whitelist is checked before the body
+is read: the filename must end in `.py`, compared case-insensitively; anything
+else is rejected with 400. This ordering matters. If we read first and validated
+later, a 50 MB executable would already be in memory and on disk before being
+refused. After the check, the storage service enforces a 1 MB cap, strips path
+separators and unusual characters from the name, and writes the file under
+`storage/<owner-id>/<uuid>_<name>`. The stored path is kept in the database and
+never returned to the client.
+
+The task state machine is `pending → running → success | failed`. Creation
+returns pending and schedules a background task; the request does not wait for
+the model. The runner opens its own database session, because FastAPI background
+tasks outlive the request-scoped session, reads the stored file, and marks the
+task running. Each repair round updates `iterations` and a human-readable
+`message` before the model call, not after the task finishes. This is what makes
+progress visible: the frontend polls `GET /tasks/{id}` once a second and can show
+"round 2/3: retrying" while the repair is still in flight. The mechanism wraps
+the LLM client rather than modifying the LLM layer, so the five-layer boundary is
+preserved.
+
+Reads are owner-scoped. `GET /tasks` returns only the caller's tasks, newest
+first. `GET /tasks/{id}` returns 404, not 403, when the task belongs to someone
+else; the same response is used for a missing id, so the endpoint does not reveal
+whether a task exists. `GET /tasks/{id}/original` returns exactly two fields,
+`filename` and `content`, and never the server-side path. It re-checks ownership
+and returns 404 if the stored file has disappeared. The original is read from the
+upload copy, so the "before" side of the diff remains available even after the
+sandbox has been deleted.
+
+Twenty-five tests cover this layer: expired and tampered tokens, duplicate email,
+password length, oversized and empty uploads, the `.py` whitelist, unauthenticated
+access, cross-user reads, and the original-file contract. Two of them are progress
+tests that block the fake client in the middle of a round and assert that
+`iterations` has already advanced in the database. Running the backend suite is
+fast enough to be part of the inner loop.
 
 ### 4.3 Sandbox and resource control (~600 words, Yang Zhong)
 
@@ -465,7 +514,7 @@ gradient in the corpus; and a small user study, which this project did not run.
 |---|---|---|---|---|---|
 | Zichen Yuan | | | | | |
 | Zhiyuan Tao | | | | | |
-| Ye Ji | | | | | |
+| Ye Ji | 8 | 10 | 16 | 34 | |
 | Yang Zhong | | | | | |
 | Huiyan Hu | | | | | |
 | Yaohui Li | | | | | |
