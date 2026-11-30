@@ -551,10 +551,11 @@ fail is worse than no test, because it certifies the wrong thing.
 worked on, what you are interested in now.
 
 **Yang Zhong** — undergraduate in the Department of Computer Science, City
-University of Hong Kong (Dongguan). He built the sandbox and resource-control
+University of Hong Kong (Dongguan). She built the sandbox and resource-control
 layer of the repair agent: copy isolation, the task-level time budget, output
-truncation, and the two leak fixes those tests exposed. He is currently interested
-in developer tooling and in the reliability of code written by language models.
+truncation, and the two leak fixes those tests exposed. She is currently
+interested in developer tooling and in the reliability of code written by
+language models.
 
 ---
 
