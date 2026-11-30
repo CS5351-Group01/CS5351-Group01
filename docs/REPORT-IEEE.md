@@ -226,7 +226,7 @@ Two design decisions carry most of the architecture. First, the model returns a
 every round runs in a **fresh temporary copy**, so a malformed model output can
 never damage the uploaded original.
 
-### 4.2 Backend and API (~600 words, Ye Ji)
+### 4.2 Backend and API
 
 The backend is the only layer that knows about users, files and task state. It
 exposes seven endpoints: register, login, me, create task, list tasks, fetch one
@@ -547,6 +547,34 @@ Objective records that corroborate the split (**not** a substitute for hours):
 
 **Student bio** (2–3 sentences each): who you are, your background, what you
 worked on, what you are interested in now.
+
+#### Ye Ji
+
+The hardest decision in my layer was where to put round-level progress. The
+repair loop lives in `llm/`; a callback there would have been shorter, but it
+would have crossed a layer boundary. I chose to wrap the LLM client in
+`task_runner.py` and persist `iterations` and `message` before each `complete()`
+call. The cost is a new invariant — one model call per round — documented in code
+and covered by a blocking fake client.
+
+I was initially wrong about the JWT tamper test. I flipped the last character of
+the base64url signature and assumed the token was broken; the test passed, but
+that character carries only two significant bits, so some substitutions decode to
+the same 32 bytes. The test could stay green while checking nothing. The fix
+flips a middle character and asserts that the decoded signature actually changed.
+I had treated a green test as evidence the check worked, not that the test
+exercised it.
+
+If I did it again, I would agree with the LLM owner on how a round is observed
+before writing the feature, then lock the boundary with a test. I would also run
+each new boundary test three times before calling it green, and put the upload
+whitelist before the file read in the first commit.
+
+**Bio.** I am Ye Ji (student ID 72610522), an undergraduate software engineering
+student. On this project I owned the backend layer: authentication, upload
+validation, task ownership, the original-file endpoint, and mid-flight round
+progress. I am now interested in backend reliability and in tools that make model
+behaviour observable rather than opaque.
 
 ---
 
