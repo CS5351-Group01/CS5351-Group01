@@ -2,7 +2,7 @@
 
 ---
 
-## Title page (must be checked before submission)
+## Title Page
 
 ```text
 Group number : 01
@@ -218,6 +218,11 @@ The team has six members. We followed a Scrum-like cadence, compressed by the ac
 | Sprint 2 | W6–9 | tests per layer, real model, leak fixes | the bulk of the 123 tests, four real defects fixed |
 | Sprint 3 | W10–13 | hard cases, resource limits, UI, integration | hard-case comparison, side-by-side view, integration report |
 
+The project's size at submission is modest and is reported here rather than
+implied: 1,903 lines of production code, 1,135 lines of test code — a test-to-source
+ratio of about 0.6 : 1 — across 111 commits and 32 pull requests, 30 of which were
+merged through the ownership check.
+
 Weekly standing meetings are recorded in `course_evidence/` (index in Appendix A): goal for the week, what was completed, what was blocked.
 
 ### 5.2 Burndown
@@ -278,7 +283,7 @@ The integration cost was concentrated at the end. As the burndown chart shows, v
 
 ### 6.1 Setup
 
-- Environment: Windows; Python 3.13/3.15; Node 26
+- Environment: Windows; Python 3.13; Node 26
 - Model: `deepseek-chat` through an OpenAI-compatible endpoint
 - Baseline: a scripted client that can only replay a fixed table of five fixes
 - Corpus: seven seeded defects
@@ -395,7 +400,7 @@ This project set out to close a small gap: a model's suggestion is not a verifie
 | Huiyan Hu | 8 | 12 | 14 | 34 | 1.00 |
 | Yaohui Li | 8 | 10 | 16 | 34 | 1.00 |
 
-Mean over the five recorded members: 34 h; each ratio is therefore 1.00. The team lead's hours are to be filled before submission.
+Mean over the five recorded members: 34 h; each ratio is therefore 1.00.
 
 ### 8.1.1 Contribution justification
 
@@ -405,7 +410,7 @@ Zhiyuan Tao (LLM loop, 34 h). Sprint 1: learned the closed-loop architecture and
 
 Ye Ji (backend, 34 h). Sprint 1: read the five-layer skeleton and interface contract, wrote the role and boundary document, joined the JWT design discussion. Sprint 2: added authentication and upload boundary tests (expired and tampered tokens, duplicate e-mail, size limit, empty file, cross-user 404), implemented the `.py` whitelist and task-ownership rule. Sprint 3: implemented per-round progress (`iterations` and `message` written by `task_runner`), end-to-end verification, and the Week 11–13 evidence.
 
-Yang Zhong (sandbox, 34 h). Sprint 1: mapped the six-layer skeleton and the ownership boundaries, fixed a broken local interpreter PATH, brought the baseline suite to 48 passing tests, hardened the five isolation tests and fixed the two resource leaks they exposed. Sprint 2: introduced the task-level `TimeBudget` and `truncate_output` with an explicit truncation marker, added `failure_reason()`, and covered the file-count and size limits. Sprint 3: verified budget wiring through the full repair flow and wrote the corresponding report sections.
+Yang Zhong (sandbox, 34 h). Sprint 1: mapped the five-layer skeleton and the ownership boundaries, fixed a broken local interpreter PATH, brought the baseline suite to 48 passing tests, hardened the five isolation tests and fixed the two resource leaks they exposed. Sprint 2: introduced the task-level `TimeBudget` and `truncate_output` with an explicit truncation marker, added `failure_reason()`, and covered the file-count and size limits. Sprint 3: verified budget wiring through the full repair flow and wrote the corresponding report sections.
 
 Huiyan Hu (agent layer, 34 h). Sprint 1: learned the architecture and the `roles.json` ownership rules, read `core.py`, `skills.py` and `memory.py`, and ran the environment and CI flow. Sprint 2: boundary testing (path traversal, empty directories, oversized files), stability tests, and enforcement of the "three consecutive green runs" acceptance rule. Sprint 3: implemented the `find` skill (glob matching with traversal blocking), refactored `run` for pipeline dispatch, and wrote the Preliminaries section.
 
@@ -442,15 +447,13 @@ Student bio: I am Huiyan Hu, a computer science student interested in backend ar
 
 Yang Zhong. (1) The hardest decision in my layer was how far isolation should go, because I had to choose between a directory-level sandbox the team could finish and integrate within two weeks, and containerisation that would have been more defensible but would not have shipped. I chose the former, and then paid for it by being explicit about what it does not protect against; the measurement that settled it was cost, since every extra isolation layer was another week of integration we did not have. (2) I was initially wrong about `__exit__`: I assumed that leaving a `with` block was enough to clean up after a failed setup. It is not — when `__enter__` raises, `__exit__` never runs. I found out only when a test that intercepted `mkdtemp` showed the directory still on disk after construction had failed; the test cost three lines, and the defect had been there since the first commit. (3) If I did it again, I would write the failure-path tests before the happy path. Both leaks I found sat on the error path, and both stayed invisible for a week because every test exercised the successful case first — a test that cannot fail is worse than no test, because it certifies the wrong thing.
 
-worked on, what you are interested in now.
-
 Yang Zhong — undergraduate in the Department of Computer Science, City University of Hong Kong (Dongguan). She built the sandbox and resource-control layer of the repair agent: copy isolation, the task-level time budget, output truncation, and the two leak fixes those tests exposed. She is currently interested in developer tooling and in the reliability of code written by language models.
 
 ---
 
 ---
 
-Zhiyuan Tao (D)
+Zhiyuan Tao
 
 1. The hardest decision in my layer was how to guarantee that the system's output was truly generated by the real model, because I had to choose between implicitly falling back to a fake model for convenience and explicitly failing when the API key was missing. I chose the latter (Fail-Fast) to ensure verifiability. 2. I was initially wrong about trusting the first experiment results blindly; I found out because the iteration times were suspiciously identical to the scripted baseline. This led to the discovery of the silent degradation bug in `default_client()`. 3. If I did it again, I would implement strict observability from day one, ensuring any fallback emits loud errors. I would also construct hard boundary test cases (like the unhashable dictionary trap) much earlier to stress-test the model's true capabilities rather than testing on "easy" bugs.
 
@@ -505,20 +508,3 @@ powershell -ExecutionPolicy Bypass -File scripts\setup.ps1   # env + deps + test
 ```
 
 ---
-
-## Submission checklist
-
-```text
-□ Title page: group number, team name, project title, all names + student IDs,
-  GitHub link
-□ ~10,000 words (excluding figures, tables, self-reflection, references)
-□ IEEE Transactions on Software Engineering format (official Word template)
-□ Related Work has real citations, nothing invented
-□ Software Process: one subsection per sprint + burndown chart
-□ Evaluation includes a comparison with existing tools
-□ Contribution table filled with hours (or an explicit statement of equal split)
-□ Every member has a bio and a self-reflection
-□ References correspond one-to-one with in-text citations
-□ Exported to PDF, submitted by one representative
-□ GitHub link re-checked in a private browser window
-```
