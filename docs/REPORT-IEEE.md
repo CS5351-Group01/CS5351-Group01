@@ -416,6 +416,8 @@ Huiyan Hu (agent layer, 34 h). Sprint 1: learned the architecture and the `roles
 
 Yaohui Li (frontend, 34 h). Sprint 1: learned the five-layer structure and the GitHub workflow, agreed the frontend scope and the backend interface. Sprint 2: mapped the user flow (login, upload, polling, result) and wrote the frontend acceptance steps. Sprint 3: implemented filename and size display, the "changes only" toggle, task history and diff contrast, co-debugged live round progress with the backend, re-ran the three browser acceptance scenarios, and prepared the report figures.
 
+Zichen Yuan (integration and evaluation, 34 h). Sprint 1: set up the repository and spent most of the phase on the ownership mechanism — `roles.json`, the CI checker, the workflow and the branch ruleset — plus the five-layer skeleton, because a rule nobody enforces is not a rule. Sprint 2: built the evaluation harness, caught the silent client degradation that had produced a false perfect score, added the client-identity self-report, and merged the layer branches. Sprint 3: added the two hard cases to the corpus, ran the baseline-versus-model comparison, assembled the demo and report material, and did the integration merges at the end of the project.
+
 Objective records that corroborate the split (not a substitute for hours):
 
 | Member | Commits | Member PRs | Main deliverables |
